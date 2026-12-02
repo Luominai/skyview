@@ -11,8 +11,12 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
@@ -23,9 +27,11 @@ import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ColumnPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
@@ -68,26 +74,43 @@ public class Skyview implements ModInitializer {
                 mc.setScreen(new MapScreen());
             }
         });
-        ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
-//            ChunkPos pos = chunk.getPos();
-//            chunks.put(pos, chunk);
-////            https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Chunks_columns_and_Chunk_sections
-//            LevelChunkSection[] sections = chunk.getSections();
-//            LevelChunkSection a = sections[0];
-////            https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Global_palettes
-////            https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Local_palettes
-////            https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format#Paletted_Container_structure
-//            PalettedContainer<BlockState> states = a.getStates();
-//            states.getAll((blockState)-> {
-//                return;
-//            });
-
-        });
         CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
-//        CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
+        CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             bake(chunk);
         });
+        PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
+        ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
+            bake(payload.chunkX(), payload.chunkZ(), payload.data());
+        });
+    }
+
+    public static void bake(int chunkX, int chunkZ, int[] data) {
+        ChunkPos pos = new ChunkPos(chunkX, chunkZ);
+        DynamicTexture chunkTexture;
+        if (map.containsKey(pos)) {
+            ResourceLocation id = map.get(pos);
+            chunkTexture = (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(id);
+        }
+        else {
+            chunkTexture = new DynamicTexture(16, 16, true);
+        }
+        NativeImage pixels = chunkTexture.getPixels();
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                int height = data[x * 16 + z];
+                assert chunkTexture.getPixels() != null;
+                int color = FastColor.ARGB32.color(255, height, height, height);
+                assert pixels != null;
+                pixels.setPixelRGBA(x, z, color);
+            }
+        }
+        chunkTexture.upload();
+        if (!map.containsKey(pos)) {
+            ResourceLocation textureId = Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
+            map.put(pos, textureId);
+        }
+        LOGGER.info("baked chunk at %s".formatted(pos.toString()));
     }
 
     public static void bake(LevelChunk chunk) {
@@ -136,8 +159,9 @@ public class Skyview implements ModInitializer {
                                     ChunkPos pos = new ChunkPos(x, z);
 
                                     int count = 0;
-                                    for (int i = pos.getMinBlockX(); i < pos.getMaxBlockX(); i++) {
-                                        for (int j = pos.getMinBlockZ(); j < pos.getMaxBlockZ(); j++) {
+                                    for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
+                                        String out = "";
+                                        for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
                                             int surface = generator.getFirstFreeHeight(i,j, Heightmap.Types.WORLD_SURFACE, level, randomState);
                                             Holder<Biome> biomeHolder = biomeSource.getNoiseBiome(
                                                     QuartPos.fromBlock(i),
@@ -149,11 +173,17 @@ public class Skyview implements ModInitializer {
                                             ResourceLocation biomeId = biomeRegistry.getKey(biomeHolder.value());
                                             a.height[count] = surface;
                                             a.biomeId[count] = biomeId;
+                                            out += a.height[count];
+                                            out += " ";
                                             count++;
                                         }
+                                        context.getSource().sendSystemMessage(Component.literal(out));
                                     }
                                     chunks.put(pos, a);
-
+                                    ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x, z, a.height);
+                                    for (ServerPlayer player : level.players()) {
+                                        ServerPlayNetworking.send(player, packet);
+                                    }
                                     long elapsedTime = System.nanoTime() - startTime;
                                     long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
                                     context.getSource().sendSuccess(() ->
