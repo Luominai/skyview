@@ -77,15 +77,24 @@ public class Skyview implements ModInitializer {
         CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
-            bake(chunk);
+            bake(chunk, 24);
         });
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
-            bake(payload.chunkX(), payload.chunkZ(), payload.data());
+            int minY = context.client().level.getMinBuildHeight();
+            int maxY = context.client().level.getMaxSection();
+            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
         });
     }
 
-    public static void bake(int chunkX, int chunkZ, int[] data) {
+    public static int getColorFromHeight(int height, int minY, int maxY, int numColors) {
+        int blocksPerBand = ((maxY - minY) / numColors);
+        int band = (height - minY) / blocksPerBand;
+        int value = (255 / numColors) * band;
+        return FastColor.ARGB32.color(255, value, value, value);
+    }
+
+    public static void bake(int chunkX, int chunkZ, int[] heightData, int minY, int maxY, int numColors) {
         ChunkPos pos = new ChunkPos(chunkX, chunkZ);
         DynamicTexture chunkTexture;
         if (map.containsKey(pos)) {
@@ -98,9 +107,9 @@ public class Skyview implements ModInitializer {
         NativeImage pixels = chunkTexture.getPixels();
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                int height = data[x * 16 + z];
+                int height = heightData[x * 16 + z];
                 assert chunkTexture.getPixels() != null;
-                int color = FastColor.ARGB32.color(255, height, height, height);
+                int color = getColorFromHeight(height, minY, maxY, numColors);
                 assert pixels != null;
                 pixels.setPixelRGBA(x, z, color);
             }
@@ -113,7 +122,7 @@ public class Skyview implements ModInitializer {
         LOGGER.info("baked chunk at %s".formatted(pos.toString()));
     }
 
-    public static void bake(LevelChunk chunk) {
+    public static void bake(LevelChunk chunk, int numColors) {
         DynamicTexture chunkTexture;
         if (map.containsKey(chunk.getPos())) {
             ResourceLocation id = map.get(chunk.getPos());
@@ -125,9 +134,21 @@ public class Skyview implements ModInitializer {
         NativeImage pixels = chunkTexture.getPixels();
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                int height = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+                int height = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 assert chunkTexture.getPixels() != null;
-                int color = FastColor.ARGB32.color(255, height, height, height);
+                int color = getColorFromHeight(height, chunk.getMinBuildHeight(), chunk.getMaxBuildHeight(), numColors);
+                if (z > 0) {
+                    int prevHeight = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z - 1);
+                    int prevColor = getColorFromHeight(prevHeight, chunk.getMinBuildHeight(), chunk.getMaxBuildHeight(), numColors);
+                    if (prevColor != color) {
+                        if (height > prevHeight) {
+                            color = 0xFFDDDDDD;
+                        }
+                        else {
+                            color = 0xFFBBBBBB;
+                        }
+                    }
+                }
                 assert pixels != null;
                 pixels.setPixelRGBA(x, z, color);
             }
