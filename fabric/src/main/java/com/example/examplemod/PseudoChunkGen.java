@@ -70,8 +70,6 @@ public class PseudoChunkGen  {
         return (j, k, l) -> k < Math.min(-54, i) ? fluidStatus : fluidStatus2;
     }
 
-
-
     // the blender is for smoothing terrain between different worldgens (like pre caves & cliffs vs post caves & cliffs)
     // for our purposes, we can ignore it
     public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState randomState, StructureManager structureManager, ChunkAccess chunk) {
