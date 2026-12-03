@@ -14,6 +14,21 @@ public interface NoiseChunkAccessor {
     @Accessor("cellHeight")
     int skyview$cellHeight();
 
+    @Accessor("cellNoiseMinY")
+    int skyview$cellNoiseMinY();
+
+    @Accessor("firstNoiseX")
+    int skyview$firstNoiseX();
+
+    @Accessor("firstNoiseZ")
+    int skyview$firstNoiseZ();
+
+    @Accessor("cellCountXZ")
+    int skyview$cellCountXZ();
+
+    @Accessor("cellCountY")
+    int skyview$cellCountY();
+
     @Invoker("getInterpolatedState")
     BlockState skyview$getInterpolatedState();
 }

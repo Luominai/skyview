@@ -7,6 +7,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.levelgen.blending.Blender;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -61,6 +63,158 @@ public class PseudoChunkGen  {
         this.randomState = level.getChunkSource().randomState();
         this.structureManager = level.structureManager();
     }
+
+    public interface PerBlockFunction {
+        public void call(int blockX, int blockY, int blockZ);
+    }
+    private void forEachBlock(NoiseChunk noiseChunk, int cellIndexX, int cellIndexY, int cellIndexZ, PerBlockFunction func) {
+        int cellWidth = ((NoiseChunkAccessor)noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor)noiseChunk).skyview$cellHeight();
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseZ());
+        int minCellY = ((NoiseChunkAccessor)noiseChunk).skyview$cellNoiseMinY();
+
+        for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
+            int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+            double cellYPercent = (double)cellY / (double)cellHeight;
+            noiseChunk.updateForY(blockY, cellYPercent);
+
+            for (int cellX = 0; cellX < cellWidth; cellX++) {
+                int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+                double cellXPercent = (double)cellX / (double)cellWidth;
+                noiseChunk.updateForX(blockX, cellXPercent);
+
+                for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+                    int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+                    double cellZPercent = (double)cellZ / (double)cellWidth;
+                    noiseChunk.updateForZ(blockZ, cellZPercent);
+                    func.call(blockX, blockY, blockZ);
+                }
+            }
+        }
+    }
+
+    public interface PerCellFunction {
+        public void call(int cellIndexX, int cellIndexY, int cellIndexZ);
+    }
+    private void forEachCell(NoiseChunk noiseChunk, PerCellFunction func) {
+        int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
+
+        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+            noiseChunk.advanceCellX(cellIndexX);
+            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
+                for (int cellIndexY = cellCountY - 1; cellIndexY >= 0; cellIndexY--) {
+                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+                    func.call(cellIndexX, cellIndexY, cellIndexZ);
+                }
+            }
+        }
+    }
+
+    private void scanChunk(int chunkX, int chunkZ) {
+        NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(this.level);
+        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+        int cellCountXZ = 16 / noiseSettings.getCellWidth();
+        NoiseChunk noiseChunk = new NoiseChunk(
+                cellCountXZ,
+                this.randomState,
+                chunkPos.getMinBlockX(),
+                chunkPos.getMinBlockZ(),
+                noiseSettings,
+                Beardifier.forStructuresInChunk(structureManager, chunkPos),
+                this.settings.value(),
+                this.globalFluidPicker.get(),
+                Blender.empty()
+        );
+        int[] heightmap = new int[256];
+        int count = 0;
+        noiseChunk.initializeForFirstCellX();
+
+        forEachCell(noiseChunk, (int cellIndexX, int cellIndexY, int cellIndexZ) -> {
+            forEachBlock(noiseChunk, cellIndexX, cellIndexY, cellIndexZ, (int blockX, int blockY, int blockZ) -> {
+                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+                if (blockState == null) {
+                    blockState = this.settings.value().defaultBlock();
+                }
+                if (blockState != AIR) {
+                    heightmap[count] = blockY;
+                    count++;
+                }
+            });
+        });
+    }
+
+//    private void scanChunk(int chunkX, int chunkZ) {
+//        NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(this.level);
+//        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+//        int minBlockX = chunkPos.getMinBlockX();
+//        int minBlockZ = chunkPos.getMinBlockZ();
+//        int minBlockY = noiseSettings.minY();
+//        int minCellY = Math.floorDiv(minBlockY, noiseSettings.getCellHeight());
+//        int cellCountY = Math.floorDiv(noiseSettings.height(), noiseSettings.getCellHeight());
+//        int cellCountXZ = 16 / noiseSettings.getCellWidth();
+//        NoiseChunk noiseChunk = new NoiseChunk(
+//                cellCountXZ,
+//                this.randomState,
+//                chunkPos.getMinBlockX(),
+//                chunkPos.getMinBlockZ(),
+//                noiseSettings,
+//                Beardifier.forStructuresInChunk(structureManager, chunkPos),
+//                this.settings.value(),
+//                this.globalFluidPicker.get(),
+//                Blender.empty()
+//        );
+//        int[] heightmap = new int[256];
+//        int count = 0;
+//        noiseChunk.initializeForFirstCellX();
+//        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
+//        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
+//        int cellCountX = 16 / cellWidth;
+//        int cellCountZ = 16 / cellWidth;
+//
+//        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+//            noiseChunk.advanceCellX(cellIndexX);
+//
+//            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
+//
+//                for (int cellIndexY = cellCountY - 1; cellIndexY >= 0; cellIndexY--) {
+//                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+//                    for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
+//                        int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+//
+//                        // cellY as a percent of the cellHeight
+//                        double cellYPercent = (double)cellY / (double)cellHeight;
+//                        noiseChunk.updateForY(blockY, cellYPercent);
+//
+//                        for (int cellX = 0; cellX < cellWidth; cellX++) {
+//                            int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+//                            double cellXPercent = (double)cellX / (double)cellWidth;
+//                            noiseChunk.updateForX(blockX, cellXPercent);
+//
+//                            for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+//                                int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+//                                double cellZPercent = (double)cellZ / (double)cellWidth;
+//                                noiseChunk.updateForZ(blockZ, cellZPercent);
+//
+//                                // I assume this should either be AIR or STONE
+//                                // I also assume that getInterpolatedState is using the cellPercent values we set while iterating
+//                                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+//                                if (blockState == null) {
+//                                    blockState = this.settings.value().defaultBlock();
+//                                }
+//                                if (blockState != AIR) {
+//                                    heightmap[count] = blockY;
+//                                    count++;
+//                                }
+//                            }
+//                        }
+//                    }
+//                }
+//            }
+//        }
+//    }
 
     private static Aquifer.FluidPicker createFluidPicker(NoiseGeneratorSettings settings) {
         Aquifer.FluidStatus fluidStatus = new Aquifer.FluidStatus(-54, Blocks.LAVA.defaultBlockState());
