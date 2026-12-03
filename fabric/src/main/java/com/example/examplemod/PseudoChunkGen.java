@@ -43,6 +43,7 @@ public class PseudoChunkGen  {
     private final Supplier<List<FeatureSorter.StepFeatureData>> featuresPerStep;
     private final Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter;
     private final RandomState randomState;
+    private final StructureManager structureManager;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     public PseudoChunkGen(ServerLevel level) {
@@ -58,6 +59,7 @@ public class PseudoChunkGen  {
                 )
         );
         this.randomState = level.getChunkSource().randomState();
+        this.structureManager = level.structureManager();
     }
 
     private static Aquifer.FluidPicker createFluidPicker(NoiseGeneratorSettings settings) {
@@ -86,6 +88,7 @@ public class PseudoChunkGen  {
         int cellCountY = Mth.floorDiv(noiseSettings.height(), noiseSettings.getCellHeight());
         return cellCountY <= 0 ? CompletableFuture.completedFuture(chunk) : CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_noise", (Supplier)(() -> {
             // highest chunk section
+            // chunk is used to get the sectionIndex. Anything that implements LevelHeightAccessor can be substituted
             int topSectionIndex = chunk.getSectionIndex(cellCountY * noiseSettings.getCellHeight() - 1 + minY);
             int bottomSectionIndex = chunk.getSectionIndex(minY);
             Set<LevelChunkSection> set = Sets.<LevelChunkSection>newHashSet();
@@ -112,7 +115,11 @@ public class PseudoChunkGen  {
     }
 
     private ChunkAccess doFill(Blender blender, StructureManager structureManager, RandomState random, ChunkAccess chunk, int minCellY, int cellCountY) {
+        // the chunk is eventually passed to the NoiseChunk constructor, which only takes the chunkPos
         NoiseChunk noiseChunk = chunk.getOrCreateNoiseChunk(chunkAccess -> this.createNoiseChunk(chunkAccess, structureManager, blender, random));
+        // the heightmaps do actually store a ChunkAccess ref.
+        // but these heightmaps are only used for storing height data
+        // for our purposes, we can just use an array
         Heightmap heightmap = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         Heightmap heightmap2 = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         ChunkPos chunkPos = chunk.getPos();
@@ -186,6 +193,7 @@ public class PseudoChunkGen  {
                                     heightmap2.update(sectionX, blockY, sectionZ, blockState);
                                     if (aquifer.shouldScheduleFluidUpdate() && !blockState.getFluidState().isEmpty()) {
                                         mutableBlockPos.set(blockX, blockY, blockZ);
+                                        // im going to assume we can skip this post processing
                                         chunk.markPosForPostprocessing(mutableBlockPos);
                                     }
                                 }
