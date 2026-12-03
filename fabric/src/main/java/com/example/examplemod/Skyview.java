@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
@@ -76,13 +77,27 @@ public class Skyview implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
-        ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
-            bake(chunk, 24);
+        ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+            ChunkPos pos = chunk.getPos();
+            int[] height = new int[256];
+            int count = 0;
+            for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
+                for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
+                    int surface = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, i, j);
+                    height[count] = surface;
+                    count++;
+                }
+            }
+            ChunkScanS2CPacket packet = new ChunkScanS2CPacket(pos.x, pos.z, height);
+            for (ServerPlayer player : level.players()) {
+                ServerPlayNetworking.send(player, packet);
+            }
         });
+
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
-            int maxY = context.client().level.getMaxSection();
+            int maxY = context.client().level.getMaxBuildHeight();
             bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
         });
     }
@@ -105,13 +120,22 @@ public class Skyview implements ModInitializer {
             chunkTexture = new DynamicTexture(16, 16, true);
         }
         NativeImage pixels = chunkTexture.getPixels();
+        int prevColor = 0;
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 int height = heightData[x * 16 + z];
                 assert chunkTexture.getPixels() != null;
                 int color = getColorFromHeight(height, minY, maxY, numColors);
                 assert pixels != null;
+                if (z > 0) {
+                    if (prevColor != color) {
+                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                        prevColor = color;
+                        continue;
+                    }
+                }
                 pixels.setPixelRGBA(x, z, color);
+                prevColor = color;
             }
         }
         chunkTexture.upload();
