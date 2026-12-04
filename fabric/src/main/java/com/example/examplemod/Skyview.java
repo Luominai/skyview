@@ -41,6 +41,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -62,9 +63,6 @@ public class Skyview implements ModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
     public static final Map<ResourceKey<Level>, SurfaceScanner> SCANNERS = new HashMap<>();
     public static MinecraftServer server;
-
-    public record MiniChunk(int[] height, ResourceLocation[] biomeId) {};
-    public static HashMap<ChunkPos, MiniChunk> chunks = new HashMap<ChunkPos, MiniChunk>();
     public static HashMap<ChunkPos, ResourceLocation> map = new HashMap<ChunkPos, ResourceLocation>();
 
     @Override
@@ -83,13 +81,12 @@ public class Skyview implements ModInitializer {
                 mc.setScreen(new MapScreen());
             }
         });
-        CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
-            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
+            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 64);
         });
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
@@ -111,7 +108,7 @@ public class Skyview implements ModInitializer {
         return FastColor.ARGB32.color(255, value, value, value);
     }
 
-    public static void bake(int chunkX, int chunkZ, int[] heightData, int minY, int maxY, int numColors) {
+    public static void bake(int chunkX, int chunkZ, int[][] heightData, int minY, int maxY, int numColors) {
         ChunkPos pos = new ChunkPos(chunkX, chunkZ);
         DynamicTexture chunkTexture;
         if (map.containsKey(pos)) {
@@ -125,7 +122,7 @@ public class Skyview implements ModInitializer {
         int prevColor = 0;
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                int height = heightData[x * 16 + z];
+                int height = heightData[x][z];
                 assert chunkTexture.getPixels() != null;
                 int color = getColorFromHeight(height, minY, maxY, numColors);
                 assert pixels != null;
@@ -148,55 +145,33 @@ public class Skyview implements ModInitializer {
         LOGGER.info("baked chunk at %s".formatted(pos.toString()));
     }
 
-    public static void bake(LevelChunk chunk, int numColors) {
-        DynamicTexture chunkTexture;
-        if (map.containsKey(chunk.getPos())) {
-            ResourceLocation id = map.get(chunk.getPos());
-            chunkTexture = (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(id);
+    public static void scanChunk(ServerLevel level, int x1, int z1) {
+        ResourceKey<Level> dim = level.dimension();
+        int[][] data = Skyview.getScanner(dim).scanChunk(x1, z1);
+        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data);
+        for (ServerPlayer player : PlayerLookup.world(level)) {
+            ServerPlayNetworking.send(player, packet);
         }
-        else {
-            chunkTexture = new DynamicTexture(16, 16, true);
-        }
-        NativeImage pixels = chunkTexture.getPixels();
-        for (int x = 0; x < 16; x++) {
-            for (int z = 0; z < 16; z++) {
-                int height = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
-                assert chunkTexture.getPixels() != null;
-                int color = getColorFromHeight(height, chunk.getMinBuildHeight(), chunk.getMaxBuildHeight(), numColors);
-                if (z > 0) {
-                    int prevHeight = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z - 1);
-                    int prevColor = getColorFromHeight(prevHeight, chunk.getMinBuildHeight(), chunk.getMaxBuildHeight(), numColors);
-                    if (prevColor != color) {
-                        if (height > prevHeight) {
-                            color = 0xFFDDDDDD;
-                        }
-                        else {
-                            color = 0xFFBBBBBB;
-                        }
-                    }
-                }
-                assert pixels != null;
-                pixels.setPixelRGBA(x, z, color);
+    }
+
+    public static void scanChunk(ServerLevel level, int x1, int z1, int x2, int z2) {
+        for (int x = Math.min(x1, x2); x < Math.max(x1, x2); x++) {
+            for (int z = Math.min(z1, z2); z < Math.max(z1, z2); z++) {
+                scanChunk(level, x, z);
             }
         }
-        chunkTexture.upload();
-        if (!map.containsKey(chunk.getPos())) {
-            ResourceLocation textureId = Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
-            map.put(chunk.getPos(), textureId);
-        }
-        LOGGER.info("baked chunk at %s".formatted(chunk.getPos().toString()));
     }
 
     public static void scanChunk(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext registryAccess, Commands.CommandSelection environment) {
         dispatcher.register(Commands.literal("scan_chunk")
-                .then(Commands.argument("x", IntegerArgumentType.integer())
-                        .then(Commands.argument("z", IntegerArgumentType.integer())
+                .then(Commands.argument("x1", IntegerArgumentType.integer())
+                        .then(Commands.argument("z1", IntegerArgumentType.integer())
                                 .executes(context -> {
                                     long startTime = System.nanoTime();
-                                    int x = IntegerArgumentType.getInteger(context, "x");
-                                    int z = IntegerArgumentType.getInteger(context, "z");
-                                    ResourceKey<Level> dim = context.getSource().getLevel().dimension();
-                                    Skyview.getScanner(dim).scanChunk(x, z);
+                                    int x = IntegerArgumentType.getInteger(context, "x1");
+                                    int z = IntegerArgumentType.getInteger(context, "z1");
+                                    ServerLevel level = context.getSource().getLevel();
+                                    scanChunk(level, x, z);
                                     long elapsedTime = System.nanoTime() - startTime;
                                     long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
                                     context.getSource().sendSuccess(() ->
@@ -205,39 +180,24 @@ public class Skyview implements ModInitializer {
                                     );
                                     return 1;
                                 })
-                        )
-                )
-        );
-    }
-
-    public static void scanBlock(CommandDispatcher<CommandSourceStack> dispatcher, CommandBuildContext registryAccess, Commands.CommandSelection environment) {
-        dispatcher.register(Commands.literal("scan_block")
-                .then(Commands.argument("x", IntegerArgumentType.integer())
-                        .then(Commands.argument("z", IntegerArgumentType.integer())
-                                .executes(context -> {
-                                    int x = IntegerArgumentType.getInteger(context, "x");
-                                    int z = IntegerArgumentType.getInteger(context, "z");
-                                    ServerLevel level = context.getSource().getLevel();
-
-                                    ChunkGenerator generator = level.getChunkSource().getGenerator();
-                                    BiomeSource biomeSource = generator.getBiomeSource();
-                                    RandomState randomState = level.getChunkSource().randomState();
-                                    int surface = generator.getBaseHeight(x,z, Heightmap.Types.WORLD_SURFACE, level, randomState);
-                                    Holder<Biome> biomeHolder = biomeSource.getNoiseBiome(
-                                            QuartPos.fromBlock(x),
-                                            QuartPos.fromBlock(surface),
-                                            QuartPos.fromBlock(z),
-                                            randomState.sampler()
-                                    );
-                                    Registry<Biome> biomeRegistry = level.registryAccess().registryOrThrow(Registries.BIOME);
-                                    ResourceLocation biomeId = biomeRegistry.getKey(biomeHolder.value());
-
-                                    context.getSource().sendSuccess(() ->
-                                                    Component.literal("[%s,%s,%s]: %s".formatted( x, surface - 1, z, biomeId )),
-                                            false
-                                    );
-                                    return 1;
-                                })
+                                .then(Commands.argument("x2", IntegerArgumentType.integer())
+                                        .then(Commands.argument("z2", IntegerArgumentType.integer())
+                                                .executes(context -> {
+                                                    long startTime = System.nanoTime();
+                                                    int x1 = IntegerArgumentType.getInteger(context, "x1");
+                                                    int z1 = IntegerArgumentType.getInteger(context, "z1");
+                                                    int x2 = IntegerArgumentType.getInteger(context, "x2");
+                                                    int z2 = IntegerArgumentType.getInteger(context, "z2");
+                                                    ServerLevel level = context.getSource().getLevel();
+                                                    scanChunk(level, x1, z1, x2, z2);
+                                                    long elapsedTime = System.nanoTime() - startTime;
+                                                    long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
+                                                    context.getSource().sendSuccess(() ->
+                                                                    Component.literal("Scanned chunks [%s,%s] - [%s, %s] in %sms".formatted(x1, z1, x2, z2, millis)),
+                                                            false
+                                                    );
+                                                    return 1;
+                                                })))
                         )
                 )
         );

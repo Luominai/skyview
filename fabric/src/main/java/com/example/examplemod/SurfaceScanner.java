@@ -3,6 +3,7 @@ package com.example.examplemod;
 import com.example.examplemod.mixin.NoiseChunkAccessor;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.resources.ResourceKey;
@@ -75,16 +76,19 @@ public class SurfaceScanner {
         int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
         int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
         int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
-        int cellWidth = ((NoiseChunkAccessor)noiseChunk).skyview$cellWidth();
-        int cellHeight = ((NoiseChunkAccessor)noiseChunk).skyview$cellHeight();
-        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseX());
-        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseZ());
-        int minCellY = ((NoiseChunkAccessor)noiseChunk).skyview$cellNoiseMinY();
+        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
+        int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
         int[][] chunkData = new int[16][16];
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
         for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+            // creates a slice of noice for the cells at the current x index
+            // swap slices is called after the inner loops finish. It's probably important
+            // because without it, the noise is very jagged
             noiseChunk.advanceCellX(cellIndexX);
 
             for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
@@ -120,6 +124,10 @@ public class SurfaceScanner {
 
                                 BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
                                 if (blockState == null) {
+                                    blockState = this.generatorSettings.defaultBlock();
+                                }
+
+                                if (blockState != AIR) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     chunkData[blockX - minBlockX][blockZ - minBlockZ] = blockY;
@@ -138,7 +146,13 @@ public class SurfaceScanner {
                     }
                 }
             }
+            // forgot about this. This has something to do with interpolation
+            // important for making the map not look like ass
+            noiseChunk.swapSlices();
         }
+
+        // just gonna call this for parity with the actual code. probably stops a memory leak? Maybe idk
+        noiseChunk.stopInterpolation();
 
         if (DEBUG) {
             for (int[] row : chunkData) {
