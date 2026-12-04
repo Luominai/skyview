@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -29,12 +30,15 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ColumnPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -48,12 +52,16 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 public class Skyview implements ModInitializer {
     public static final String ID = "skyview";
     public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
+    public static final Map<ResourceKey<Level>, SurfaceScanner> SCANNERS = new HashMap<>();
+    public static MinecraftServer server;
 
     public record MiniChunk(int[] height, ResourceLocation[] biomeId) {};
     public static HashMap<ChunkPos, MiniChunk> chunks = new HashMap<ChunkPos, MiniChunk>();
@@ -77,29 +85,23 @@ public class Skyview implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
-//        ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
-//            ChunkPos pos = chunk.getPos();
-//            int[] height = new int[256];
-//            int count = 0;
-//            for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
-//                for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
-//                    int surface = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, i, j);
-//                    height[count] = surface;
-//                    count++;
-//                }
-//            }
-//            ChunkScanS2CPacket packet = new ChunkScanS2CPacket(pos.x, pos.z, height);
-//            for (ServerPlayer player : level.players()) {
-//                ServerPlayNetworking.send(player, packet);
-//            }
-//        });
-
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
             bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
         });
+        ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
+            Skyview.server = server;
+            SCANNERS.put(Level.OVERWORLD, new SurfaceScanner(Level.OVERWORLD));
+        });
+    }
+
+    public static SurfaceScanner getScanner(ResourceKey<Level> dim) {
+        return Skyview.SCANNERS.computeIfAbsent(
+                dim,
+                k -> new SurfaceScanner(dim)
+        );
     }
 
     public static int getColorFromHeight(int height, int minY, int maxY, int numColors) {
@@ -190,25 +192,11 @@ public class Skyview implements ModInitializer {
                 .then(Commands.argument("x", IntegerArgumentType.integer())
                         .then(Commands.argument("z", IntegerArgumentType.integer())
                                 .executes(context -> {
+                                    long startTime = System.nanoTime();
                                     int x = IntegerArgumentType.getInteger(context, "x");
                                     int z = IntegerArgumentType.getInteger(context, "z");
-                                    ServerLevel level = context.getSource().getLevel();
-
-                                    PseudoChunkGen gen = new PseudoChunkGen(level);
-                                    long startTime = System.nanoTime();
-                                    LOGGER.info("chunk gen created");
-
-                                    try {
-                                        gen.scanChunk(x, z);
-//                                        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x, z, gen.chunks.get(new ChunkPos(x, z)));
-//                                        for (ServerPlayer player : level.players()) {
-//                                            ServerPlayNetworking.send(player, packet);
-//                                        }
-                                    }
-                                    catch (Exception e) {
-                                        e.printStackTrace();
-                                    }
-
+                                    ResourceKey<Level> dim = context.getSource().getLevel().dimension();
+                                    Skyview.getScanner(dim).scanChunk(x, z);
                                     long elapsedTime = System.nanoTime() - startTime;
                                     long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
                                     context.getSource().sendSuccess(() ->
