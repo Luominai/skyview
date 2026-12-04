@@ -7,8 +7,8 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] data) implements CustomPacketPayload {
-    public static final ResourceLocation CHUNK_SCAN_PAYLOAD_ID = ResourceLocation.fromNamespaceAndPath(Skyview.ID, "chunk_scan");
-    public static final CustomPacketPayload.Type<ChunkScanS2CPacket> ID = new CustomPacketPayload.Type<>(CHUNK_SCAN_PAYLOAD_ID);
+    public static final ResourceLocation CHUNK_SCAN_S2C_PAYLOAD_ID = ResourceLocation.fromNamespaceAndPath(Skyview.ID, "chunk_scan_s2c");
+    public static final CustomPacketPayload.Type<ChunkScanS2CPacket> ID = new CustomPacketPayload.Type<>(CHUNK_SCAN_S2C_PAYLOAD_ID);
 
 //    https://docs.neoforged.net/docs/networking/streamcodecs/
     // When constructing a stream codec, B should be the least-specific buffer type.

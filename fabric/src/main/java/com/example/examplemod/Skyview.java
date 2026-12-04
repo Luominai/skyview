@@ -83,11 +83,19 @@ public class Skyview implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(ChunkScanC2SPacket.ID, ChunkScanC2SPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
-            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 64);
+            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
         });
+        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
+            ChunkPos pos = chunk.getPos();
+            ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
+        });
+        ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
+            scanChunk(context.server().overworld(), payload.chunkX(), payload.chunkZ());
+        }));
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
             SCANNERS.put(Level.OVERWORLD, new SurfaceScanner(Level.OVERWORLD));
@@ -128,6 +136,13 @@ public class Skyview implements ModInitializer {
                 assert pixels != null;
                 if (z > 0) {
                     if (prevColor != color) {
+                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                        prevColor = color;
+                        continue;
+                    }
+                }
+                if (x > 0) {
+                    if (color != pixels.getPixelRGBA(x - 1, z) && pixels.getPixelRGBA(x - 1, z) != 0xFFDDDDDD) {
                         pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
                         prevColor = color;
                         continue;
