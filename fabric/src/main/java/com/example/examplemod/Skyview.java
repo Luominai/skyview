@@ -77,22 +77,22 @@ public class Skyview implements ModInitializer {
         });
         CommandRegistrationCallback.EVENT.register(Skyview::scanBlock);
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
-        ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
-            ChunkPos pos = chunk.getPos();
-            int[] height = new int[256];
-            int count = 0;
-            for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
-                for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
-                    int surface = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, i, j);
-                    height[count] = surface;
-                    count++;
-                }
-            }
-            ChunkScanS2CPacket packet = new ChunkScanS2CPacket(pos.x, pos.z, height);
-            for (ServerPlayer player : level.players()) {
-                ServerPlayNetworking.send(player, packet);
-            }
-        });
+//        ServerChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+//            ChunkPos pos = chunk.getPos();
+//            int[] height = new int[256];
+//            int count = 0;
+//            for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
+//                for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
+//                    int surface = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, i, j);
+//                    height[count] = surface;
+//                    count++;
+//                }
+//            }
+//            ChunkScanS2CPacket packet = new ChunkScanS2CPacket(pos.x, pos.z, height);
+//            for (ServerPlayer player : level.players()) {
+//                ServerPlayNetworking.send(player, packet);
+//            }
+//        });
 
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
@@ -190,45 +190,25 @@ public class Skyview implements ModInitializer {
                 .then(Commands.argument("x", IntegerArgumentType.integer())
                         .then(Commands.argument("z", IntegerArgumentType.integer())
                                 .executes(context -> {
-                                    long startTime = System.nanoTime();
                                     int x = IntegerArgumentType.getInteger(context, "x");
                                     int z = IntegerArgumentType.getInteger(context, "z");
                                     ServerLevel level = context.getSource().getLevel();
 
-                                    ChunkGenerator generator = level.getChunkSource().getGenerator();
-                                    BiomeSource biomeSource = generator.getBiomeSource();
-                                    RandomState randomState = level.getChunkSource().randomState();
-                                    level.getChunkSource().getChunk(x, z, false);
+                                    PseudoChunkGen gen = new PseudoChunkGen(level);
+                                    long startTime = System.nanoTime();
+                                    LOGGER.info("chunk gen created");
 
-                                    MiniChunk a = new MiniChunk(new int[256], new ResourceLocation[256]);
-                                    ChunkPos pos = new ChunkPos(x, z);
+                                    try {
+                                        gen.scanChunk(x, z);
+//                                        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x, z, gen.chunks.get(new ChunkPos(x, z)));
+//                                        for (ServerPlayer player : level.players()) {
+//                                            ServerPlayNetworking.send(player, packet);
+//                                        }
+                                    }
+                                    catch (Exception e) {
+                                        e.printStackTrace();
+                                    }
 
-                                    int count = 0;
-                                    for (int i = pos.getMinBlockX(); i <= pos.getMaxBlockX(); i++) {
-                                        String out = "";
-                                        for (int j = pos.getMinBlockZ(); j <= pos.getMaxBlockZ(); j++) {
-                                            int surface = generator.getFirstFreeHeight(i,j, Heightmap.Types.WORLD_SURFACE, level, randomState);
-                                            Holder<Biome> biomeHolder = biomeSource.getNoiseBiome(
-                                                    QuartPos.fromBlock(i),
-                                                    QuartPos.fromBlock(surface),
-                                                    QuartPos.fromBlock(j),
-                                                    randomState.sampler()
-                                            );
-                                            Registry<Biome> biomeRegistry = level.registryAccess().registryOrThrow(Registries.BIOME);
-                                            ResourceLocation biomeId = biomeRegistry.getKey(biomeHolder.value());
-                                            a.height[count] = surface;
-                                            a.biomeId[count] = biomeId;
-                                            out += a.height[count];
-                                            out += " ";
-                                            count++;
-                                        }
-                                        context.getSource().sendSystemMessage(Component.literal(out));
-                                    }
-                                    chunks.put(pos, a);
-                                    ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x, z, a.height);
-                                    for (ServerPlayer player : level.players()) {
-                                        ServerPlayNetworking.send(player, packet);
-                                    }
                                     long elapsedTime = System.nanoTime() - startTime;
                                     long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
                                     context.getSource().sendSuccess(() ->

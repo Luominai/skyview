@@ -26,8 +26,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -46,6 +45,8 @@ public class PseudoChunkGen  {
     private final Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter;
     private final RandomState randomState;
     private final StructureManager structureManager;
+    public final Map<ChunkPos, int[]> chunks;
+    public final List<Integer> currChunk;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
     public PseudoChunkGen(ServerLevel level) {
@@ -62,10 +63,12 @@ public class PseudoChunkGen  {
         );
         this.randomState = level.getChunkSource().randomState();
         this.structureManager = level.structureManager();
+        this.chunks = new HashMap<ChunkPos, int[]>();
+        this.currChunk = new ArrayList<>();
     }
 
     public interface PerBlockFunction {
-        public void call(int blockX, int blockY, int blockZ);
+        public boolean call(int blockX, int blockY, int blockZ);
     }
     private void forEachBlock(NoiseChunk noiseChunk, int cellIndexX, int cellIndexY, int cellIndexZ, PerBlockFunction func) {
         int cellWidth = ((NoiseChunkAccessor)noiseChunk).skyview$cellWidth();
@@ -74,21 +77,25 @@ public class PseudoChunkGen  {
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor)noiseChunk).skyview$cellNoiseMinY();
 
-        for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
-            int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
-            double cellYPercent = (double)cellY / (double)cellHeight;
-            noiseChunk.updateForY(blockY, cellYPercent);
+        for (int cellX = 0; cellX < cellWidth; cellX++) {
+            int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+            double cellXPercent = (double)cellX / (double)cellWidth;
+            noiseChunk.updateForX(blockX, cellXPercent);
 
-            for (int cellX = 0; cellX < cellWidth; cellX++) {
-                int blockX = minBlockX + cellIndexX * cellWidth + cellX;
-                double cellXPercent = (double)cellX / (double)cellWidth;
-                noiseChunk.updateForX(blockX, cellXPercent);
+            for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+                int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+                double cellZPercent = (double)cellZ / (double)cellWidth;
+                noiseChunk.updateForZ(blockZ, cellZPercent);
 
-                for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
-                    int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
-                    double cellZPercent = (double)cellZ / (double)cellWidth;
-                    noiseChunk.updateForZ(blockZ, cellZPercent);
-                    func.call(blockX, blockY, blockZ);
+                for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
+                    int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+                    double cellYPercent = (double)cellY / (double)cellHeight;
+                    noiseChunk.updateForY(blockY, cellYPercent);
+
+                    boolean stop = func.call(blockX, blockY, blockZ);
+                    if (stop) {
+                        break;
+                    }
                 }
             }
         }
@@ -113,10 +120,11 @@ public class PseudoChunkGen  {
         }
     }
 
-    private void scanChunk(int chunkX, int chunkZ) {
+    public void scanChunk(int chunkX, int chunkZ) {
         NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(this.level);
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         int cellCountXZ = 16 / noiseSettings.getCellWidth();
+//        Skyview.LOGGER.info("1");
         NoiseChunk noiseChunk = new NoiseChunk(
                 cellCountXZ,
                 this.randomState,
@@ -128,22 +136,92 @@ public class PseudoChunkGen  {
                 this.globalFluidPicker.get(),
                 Blender.empty()
         );
-        int[] heightmap = new int[256];
-        int count = 0;
-        noiseChunk.initializeForFirstCellX();
+//        Skyview.LOGGER.info("2");
 
-        forEachCell(noiseChunk, (int cellIndexX, int cellIndexY, int cellIndexZ) -> {
-            forEachBlock(noiseChunk, cellIndexX, cellIndexY, cellIndexZ, (int blockX, int blockY, int blockZ) -> {
-                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
-                if (blockState == null) {
-                    blockState = this.settings.value().defaultBlock();
+        int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
+        int cellWidth = ((NoiseChunkAccessor)noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor)noiseChunk).skyview$cellHeight();
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor)noiseChunk).skyview$firstNoiseZ());
+        int minCellY = ((NoiseChunkAccessor)noiseChunk).skyview$cellNoiseMinY();
+        int[][] chunkData = new int[16][16];
+        boolean[][] seen = new boolean[16][16]; // values defaults to false
+        noiseChunk.initializeForFirstCellX();
+//        Skyview.LOGGER.info("3");
+
+        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+            noiseChunk.advanceCellX(cellIndexX);
+//            Skyview.LOGGER.info("4");
+
+            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
+                // init a counter for this vertical stack of cells.
+                // when this counter reaches 16, the surface is fully discovered
+                int heightsDiscovered = 0;
+
+                outsideCellLoop:
+                for (int cellIndexY = cellCountY - 1; cellIndexY >= 0; cellIndexY--) {
+                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+//                    Skyview.LOGGER.info("5");
+
+                    for (int cellX = 0; cellX < cellWidth; cellX++) {
+                        int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+                        double cellXPercent = (double)cellX / (double)cellWidth;
+                        noiseChunk.updateForX(blockX, cellXPercent);
+//                        Skyview.LOGGER.info("6");
+
+                        for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+                            int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+                            double cellZPercent = (double)cellZ / (double)cellWidth;
+                            noiseChunk.updateForZ(blockZ, cellZPercent);
+//                            Skyview.LOGGER.info("7");
+
+                            // within this chunk, track the [x, z] for which a y value has been found
+                            // this is so we can skip over those [x, z] values as we scan
+                            if (seen[blockX - minBlockX][blockZ - minBlockZ]) {
+                                continue;
+                            }
+
+                            outsideColLoop:
+                            for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
+                                int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+                                double cellYPercent = (double)cellY / (double)cellHeight;
+                                noiseChunk.updateForY(blockY, cellYPercent);
+//                                Skyview.LOGGER.info("8");
+
+                                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+//                                Skyview.LOGGER.info("9");
+                                if (blockState == null) {
+//                                    Skyview.LOGGER.info("[%s %s %s]".formatted(blockX, blockY, blockZ));
+                                    heightsDiscovered += 1;
+                                    seen[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    chunkData[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+
+                                    // if this was the last [x, z] we needed, stop the cell loop
+                                    if (heightsDiscovered == 16) {
+                                        break outsideCellLoop;
+                                    }
+                                    // otherwise, stay within the cell, but change the [x, z]
+                                    else {
+                                        break outsideColLoop;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                if (blockState != AIR) {
-                    heightmap[count] = blockY;
-                    count++;
-                }
-            });
-        });
+            }
+        }
+
+        for (int[] row : chunkData) {
+            String a = "";
+            for (int val : row) {
+                a += val;
+                a += " ";
+            }
+            Skyview.LOGGER.info(a);
+        }
     }
 
 //    private void scanChunk(int chunkX, int chunkZ) {
