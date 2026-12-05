@@ -33,6 +33,7 @@ public class SurfaceScanner {
     private final NoiseGeneratorSettings generatorSettings;
     private final NoiseSettings noiseSettings;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+    private static final BlockState WATER = Blocks.WATER.defaultBlockState();
 
     public SurfaceScanner(ResourceKey<Level> dim) {
         this.level = Skyview.server.getLevel(dim);
@@ -68,7 +69,9 @@ public class SurfaceScanner {
         );
     }
 
-    public int[][] scanChunk(int chunkX, int chunkZ) {
+    public record ChunkScan(int[][] height, boolean[][] isWater) {}
+
+    public ChunkScan scanChunk(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         int cellCountXZ = 16 / noiseSettings.getCellWidth();
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
@@ -81,7 +84,7 @@ public class SurfaceScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        int[][] chunkData = new int[16][16];
+        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16]);
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
@@ -130,7 +133,11 @@ public class SurfaceScanner {
                                 if (blockState != AIR) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
-                                    chunkData[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+                                    data.height[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+
+                                    if (blockState == WATER) {
+                                        data.isWater[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    }
 
                                     // if this was the last [x, z] we needed, stop the cell loop
                                     if (heightsDiscovered == 16) {
@@ -155,7 +162,7 @@ public class SurfaceScanner {
         noiseChunk.stopInterpolation();
 
         if (DEBUG) {
-            for (int[] row : chunkData) {
+            for (int[] row : data.height) {
                 String a = "";
                 for (int val : row) {
                     a += val;
@@ -164,6 +171,6 @@ public class SurfaceScanner {
                 Skyview.LOGGER.info(a);
             }
         }
-        return chunkData;
+        return data;
     }
 }

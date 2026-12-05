@@ -88,7 +88,7 @@ public class Skyview implements ModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
-            bake(payload.chunkX(), payload.chunkZ(), payload.data(), minY, maxY, 32);
+            bake(payload.chunkX(), payload.chunkZ(), payload.height(), payload.isWater(), minY, maxY, 32);
         });
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             ChunkPos pos = chunk.getPos();
@@ -113,14 +113,15 @@ public class Skyview implements ModInitializer {
         );
     }
 
-    public static int getColorFromHeight(int height, int minY, int maxY, int numColors) {
+    public static int getColorFromHeight(int height, boolean isWater, int minY, int maxY, int numColors) {
         int blocksPerBand = ((maxY - minY) / numColors);
         int band = (height - minY) / blocksPerBand;
         int value = (255 / numColors) * band;
-        return FastColor.ARGB32.color(255, value, value, value);
+        int waterValue = isWater ? value + 2 * band : value;
+        return FastColor.ARGB32.color(255, waterValue, value, value);
     }
 
-    public static void bake(int chunkX, int chunkZ, int[][] heightData, int minY, int maxY, int numColors) {
+    public static void bake(int chunkX, int chunkZ, int[][] heightData, boolean[][] waterData, int minY, int maxY, int numColors) {
         ChunkPos pos = new ChunkPos(chunkX, chunkZ);
         DynamicTexture chunkTexture;
         if (map.containsKey(pos)) {
@@ -135,8 +136,9 @@ public class Skyview implements ModInitializer {
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 int height = heightData[x][z];
+                boolean isWater = waterData[x][z];
                 assert chunkTexture.getPixels() != null;
-                int color = getColorFromHeight(height, minY, maxY, numColors);
+                int color = getColorFromHeight(height, isWater, minY, maxY, numColors);
                 assert pixels != null;
                 if (z > 0) {
                     if (prevColor != color) {
@@ -161,13 +163,13 @@ public class Skyview implements ModInitializer {
             ResourceLocation textureId = Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
             map.put(pos, textureId);
         }
-        LOGGER.info("baked chunk at %s".formatted(pos.toString()));
+//        LOGGER.info("baked chunk at %s".formatted(pos.toString()));
     }
 
     public static void scanChunk(ServerLevel level, int x1, int z1) {
         ResourceKey<Level> dim = level.dimension();
-        int[][] data = Skyview.getScanner(dim).scanChunk(x1, z1);
-        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data);
+        SurfaceScanner.ChunkScan data = Skyview.getScanner(dim).scanChunk(x1, z1);
+        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data.height(), data.isWater());
         for (ServerPlayer player : PlayerLookup.world(level)) {
             ServerPlayNetworking.send(player, packet);
         }

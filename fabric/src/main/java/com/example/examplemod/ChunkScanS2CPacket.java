@@ -6,7 +6,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
-public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] data) implements CustomPacketPayload {
+public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] height, boolean[][] isWater) implements CustomPacketPayload {
     public static final ResourceLocation CHUNK_SCAN_S2C_PAYLOAD_ID = ResourceLocation.fromNamespaceAndPath(Skyview.ID, "chunk_scan_s2c");
     public static final CustomPacketPayload.Type<ChunkScanS2CPacket> ID = new CustomPacketPayload.Type<>(CHUNK_SCAN_S2C_PAYLOAD_ID);
 
@@ -49,10 +49,33 @@ public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] data) implement
         }
     };
 
+    public static final StreamCodec<ByteBuf, boolean[][]> BOOL_GRID_STREAM_CODEC = new StreamCodec<ByteBuf, boolean[][]>() {
+        @Override
+        public boolean[][] decode(ByteBuf buf) {
+            boolean[][] arr = new boolean[16][16];
+            for (int i = 0; i < 16; i++) {
+                for (int j = 0; j < 16; j++) {
+                    arr[i][j] = ByteBufCodecs.BOOL.decode(buf);
+                }
+            }
+            return arr;
+        }
+
+        @Override
+        public void encode(ByteBuf buf, boolean[][] arr) {
+            for (int i = 0; i < 16; i++) {
+                for (int j = 0; j < 16; j++) {
+                    ByteBufCodecs.BOOL.encode(buf, arr[i][j]);
+                }
+            }
+        }
+    };
+
     public static final StreamCodec<ByteBuf, ChunkScanS2CPacket> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, ChunkScanS2CPacket::chunkX,
             ByteBufCodecs.VAR_INT, ChunkScanS2CPacket::chunkZ,
-            INT_GRID_STREAM_CODEC, ChunkScanS2CPacket::data,
+            INT_GRID_STREAM_CODEC, ChunkScanS2CPacket::height,
+            BOOL_GRID_STREAM_CODEC, ChunkScanS2CPacket::isWater,
             ChunkScanS2CPacket::new
     );
 
