@@ -55,6 +55,7 @@ import org.slf4j.LoggerFactory;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 public class Skyview implements ModInitializer {
@@ -94,7 +95,10 @@ public class Skyview implements ModInitializer {
             ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
         });
         ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
-            scanChunk(context.server().overworld(), payload.chunkX(), payload.chunkZ());
+            CompletableFuture.supplyAsync(() -> {
+                scanChunk(context.server().overworld(), payload.chunkX(), payload.chunkZ());
+                return null;
+            });
         }));
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
@@ -182,17 +186,20 @@ public class Skyview implements ModInitializer {
                 .then(Commands.argument("x1", IntegerArgumentType.integer())
                         .then(Commands.argument("z1", IntegerArgumentType.integer())
                                 .executes(context -> {
-                                    long startTime = System.nanoTime();
-                                    int x = IntegerArgumentType.getInteger(context, "x1");
-                                    int z = IntegerArgumentType.getInteger(context, "z1");
-                                    ServerLevel level = context.getSource().getLevel();
-                                    scanChunk(level, x, z);
-                                    long elapsedTime = System.nanoTime() - startTime;
-                                    long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
-                                    context.getSource().sendSuccess(() ->
-                                                    Component.literal("Scanned chunk [%s,%s] in %sms".formatted( x, z, millis)),
-                                            false
-                                    );
+                                    CompletableFuture.supplyAsync(() -> {
+                                        long startTime = System.nanoTime();
+                                        int x = IntegerArgumentType.getInteger(context, "x1");
+                                        int z = IntegerArgumentType.getInteger(context, "z1");
+                                        ServerLevel level = context.getSource().getLevel();
+                                        scanChunk(level, x, z);
+                                        long elapsedTime = System.nanoTime() - startTime;
+                                        long millis = TimeUnit.NANOSECONDS.toMillis(elapsedTime);
+                                        context.getSource().sendSuccess(() ->
+                                                        Component.literal("Scanned chunk [%s,%s] in %sms".formatted( x, z, millis)),
+                                                false
+                                        );
+                                        return null;
+                                    });
                                     return 1;
                                 })
                                 .then(Commands.argument("x2", IntegerArgumentType.integer())
