@@ -15,7 +15,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
-public class SurfaceScanner {
+public class ChunkScanner {
     public static final boolean DEBUG = false;
 
     private final ServerLevel level;
@@ -24,13 +24,31 @@ public class SurfaceScanner {
     private final NoiseSettings noiseSettings;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
+    private static final BlockState STONE = Blocks.STONE.defaultBlockState();
 
-    public SurfaceScanner(ResourceKey<Level> dim) {
+    public ChunkScanner(ResourceKey<Level> dim) {
         this.level = Skyview.server.getLevel(dim);
         this.randomState = level.getChunkSource().randomState();
         NoiseBasedChunkGenerator gen = (NoiseBasedChunkGenerator)level.getChunkSource().getGenerator();
-        this.generatorSettings = gen.generatorSettings().value();
-        this.noiseSettings = this.generatorSettings.noiseSettings().clampToHeightAccessor(this.level);
+        NoiseGeneratorSettings genSettings = gen.generatorSettings().value();
+        this.noiseSettings = gen.generatorSettings().value().noiseSettings().clampToHeightAccessor(this.level);
+        // create a new NoiseGeneratorSettings object that disables ore veins because we don't need that info
+        boolean disableMobGen = true;
+        boolean aquifersEnabled = false;
+        boolean oreVeinsEnabled = false;
+        this.generatorSettings = new NoiseGeneratorSettings(
+                this.noiseSettings,
+                STONE,
+                WATER,
+                genSettings.noiseRouter(),
+                genSettings.surfaceRule(),
+                genSettings.spawnTarget(),
+                genSettings.seaLevel(),
+                disableMobGen,
+                aquifersEnabled,
+                oreVeinsEnabled,
+                false
+        );
     }
 
     private static Aquifer.FluidPicker createFluidPicker(NoiseGeneratorSettings settings) {
@@ -59,14 +77,11 @@ public class SurfaceScanner {
         );
     }
 
-//    public record ChunkScan(int[][] height, boolean[][] isWater) {}
-
     // https://minecraft.wiki/w/Cave
     // MC wiki says noise caves are generated with the base terrain.
     // we could extend this code to mark noise caves
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        int cellCountXZ = 16 / noiseSettings.getCellWidth();
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
 
         int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;

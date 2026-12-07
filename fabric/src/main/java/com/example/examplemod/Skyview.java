@@ -16,7 +16,6 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
@@ -35,9 +34,6 @@ import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -47,7 +43,7 @@ public class Skyview implements ModInitializer {
     public static final String ID = "skyview";
     public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
-    public static final Map<ResourceKey<Level>, SurfaceScanner> SCANNERS = new HashMap<>();
+    public static final Map<ResourceKey<Level>, ChunkScanner> SCANNERS = new HashMap<>();
     public static MinecraftServer server;
     public static HashMap<ChunkPos, ResourceLocation> map = new HashMap<ChunkPos, ResourceLocation>();
     public static HashMap<ChunkPos, ChunkScan> mapData = new HashMap<>();
@@ -103,14 +99,14 @@ public class Skyview implements ModInitializer {
         });
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
-            SCANNERS.put(Level.OVERWORLD, new SurfaceScanner(Level.OVERWORLD));
+            SCANNERS.put(Level.OVERWORLD, new ChunkScanner(Level.OVERWORLD));
         });
     }
 
-    public static SurfaceScanner getScanner(ResourceKey<Level> dim) {
+    public static ChunkScanner getScanner(ResourceKey<Level> dim) {
         return Skyview.SCANNERS.computeIfAbsent(
                 dim,
-                k -> new SurfaceScanner(dim)
+                k -> new ChunkScanner(dim)
         );
     }
 
