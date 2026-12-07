@@ -33,6 +33,9 @@ public class ChunkScanner {
         NoiseGeneratorSettings genSettings = gen.generatorSettings().value();
         this.noiseSettings = gen.generatorSettings().value().noiseSettings().clampToHeightAccessor(this.level);
         // create a new NoiseGeneratorSettings object that disables ore veins because we don't need that info
+        // ok so it turns out disabling aquifers the more important bit.
+        // we're just stopping at the surface, so we're evaluating the aquifer function more often than the ore vein function
+        // what if we used different presets for different parts of the chunk to speed things up
         boolean disableMobGen = true;
         boolean aquifersEnabled = false;
         boolean oreVeinsEnabled = false;
