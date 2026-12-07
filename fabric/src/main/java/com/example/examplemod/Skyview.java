@@ -1,19 +1,16 @@
 package com.example.examplemod;
 
-import com.mojang.authlib.minecraft.client.MinecraftClient;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
-import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
@@ -23,38 +20,25 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
-import net.minecraft.core.QuartPos;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ColumnPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkGenerator;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.client.KeyMapping;
-import net.minecraft.world.level.levelgen.SurfaceRules;
 import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -65,6 +49,7 @@ public class Skyview implements ModInitializer {
     public static final Map<ResourceKey<Level>, SurfaceScanner> SCANNERS = new HashMap<>();
     public static MinecraftServer server;
     public static HashMap<ChunkPos, ResourceLocation> map = new HashMap<ChunkPos, ResourceLocation>();
+    public static HashMap<ChunkPos, ChunkScan> mapData = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -76,7 +61,6 @@ public class Skyview implements ModInitializer {
         // Use Fabric to bootstrap the Common mod.
         Constants.LOG.info("Hello Fabric world!");
         CommonClass.init();
-
         ClientTickEvents.END_CLIENT_TICK.register((mc) -> {
             while (OPEN_MAP.consumeClick()) {
                 mc.setScreen(new MapScreen());
@@ -88,11 +72,22 @@ public class Skyview implements ModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
+            mapData.put(new ChunkPos(payload.chunkX(), payload.chunkZ()), new ChunkScan(
+                    payload.chunkX(), payload.chunkZ(),
+                    payload.height(), payload.isWater()
+            ));
             bake(payload.chunkX(), payload.chunkZ(), payload.height(), payload.isWater(), minY, maxY, 32);
         });
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             ChunkPos pos = chunk.getPos();
-            ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
+            if (mapData.containsKey(pos)) {
+                LOGGER.info("Loading chunk %s %s from mem".formatted(pos.x, pos.z));
+                ChunkScan data = mapData.get(pos);
+                bake(data.chunkX(), data.chunkZ(), data.height(), data.isWater(), world.getMinBuildHeight(), world.getMaxBuildHeight(), 32);
+            }
+            else {
+                ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
+            }
         });
         ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
             CompletableFuture.supplyAsync(() -> {
@@ -100,6 +95,26 @@ public class Skyview implements ModInitializer {
                 return null;
             });
         }));
+        ClientPlayConnectionEvents.DISCONNECT.register((clientPacketListener, minecraft) -> {
+            Skyview.mapData.forEach((pos, data) -> {
+                ChunkScan.save(data);
+            });
+        });
+        ClientPlayConnectionEvents.INIT.register((handler, client) -> {
+            try {
+                Files.createDirectories(ChunkScan.getFolder());
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+            try {
+                for (Path path : Files.list(ChunkScan.getFolder()).toList()) {
+                    ChunkScan cs = ChunkScan.load(path);
+                    mapData.put(new ChunkPos(cs.chunkX(), cs.chunkZ()), cs);
+                }
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
             SCANNERS.put(Level.OVERWORLD, new SurfaceScanner(Level.OVERWORLD));
@@ -168,7 +183,7 @@ public class Skyview implements ModInitializer {
 
     public static void scanChunk(ServerLevel level, int x1, int z1) {
         ResourceKey<Level> dim = level.dimension();
-        SurfaceScanner.ChunkScan data = Skyview.getScanner(dim).scanChunk(x1, z1);
+        ChunkScan data = Skyview.getScanner(dim).scanChunk(x1, z1);
         ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data.height(), data.isWater());
         for (ServerPlayer player : PlayerLookup.world(level)) {
             ServerPlayNetworking.send(player, packet);

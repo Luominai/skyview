@@ -86,10 +86,12 @@ public class MapScreen extends Screen {
     }
 
     public void drawCoordinates(GuiGraphics guiGraphics, int mouseX, int mouseY) {
-        double worldX = screenXToWorldX(mouseX);
-        double worldZ = screenZToWorldZ(mouseY);
+        int worldX = (int) screenXToWorldX(mouseX);
+        int worldZ = (int) screenZToWorldZ(mouseY);
+        ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
+        int height = Skyview.mapData.get(pos).height()[worldX % 16][worldZ % 16];
         guiGraphics.pose().pushPose();
-        guiGraphics.drawString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, 0, worldZ), width / 2, 0, 0xFFFFFFFF);
+        guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
         guiGraphics.pose().popPose();
     }
 

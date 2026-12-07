@@ -3,27 +3,17 @@ package com.example.examplemod;
 import com.example.examplemod.mixin.NoiseChunkAccessor;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
-import net.minecraft.SharedConstants;
-import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.StructureManager;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeGenerationSettings;
-import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.biome.FeatureSorter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
-
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
 
 public class SurfaceScanner {
     public static final boolean DEBUG = false;
@@ -69,8 +59,11 @@ public class SurfaceScanner {
         );
     }
 
-    public record ChunkScan(int[][] height, boolean[][] isWater) {}
+//    public record ChunkScan(int[][] height, boolean[][] isWater) {}
 
+    // https://minecraft.wiki/w/Cave
+    // MC wiki says noise caves are generated with the base tarrain.
+    // we could extend this code to mark noise caves
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         int cellCountXZ = 16 / noiseSettings.getCellWidth();
@@ -84,7 +77,7 @@ public class SurfaceScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16]);
+        ChunkScan data = new ChunkScan(chunkX, chunkZ, new int[16][16], new boolean[16][16]);
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
@@ -133,10 +126,10 @@ public class SurfaceScanner {
                                 if (blockState != AIR) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
-                                    data.height[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY;
 
                                     if (blockState == WATER) {
-                                        data.isWater[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     }
 
                                     // if this was the last [x, z] we needed, stop the cell loop
@@ -162,7 +155,7 @@ public class SurfaceScanner {
         noiseChunk.stopInterpolation();
 
         if (DEBUG) {
-            for (int[] row : data.height) {
+            for (int[] row : data.height()) {
                 String a = "";
                 for (int val : row) {
                     a += val;
