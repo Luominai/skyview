@@ -62,7 +62,7 @@ public class SurfaceScanner {
 //    public record ChunkScan(int[][] height, boolean[][] isWater) {}
 
     // https://minecraft.wiki/w/Cave
-    // MC wiki says noise caves are generated with the base tarrain.
+    // MC wiki says noise caves are generated with the base terrain.
     // we could extend this code to mark noise caves
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);

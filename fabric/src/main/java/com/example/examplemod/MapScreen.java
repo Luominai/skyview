@@ -120,7 +120,10 @@ public class MapScreen extends Screen {
         int worldX = (int) screenXToWorldX(mouseX);
         int worldZ = (int) screenZToWorldZ(mouseY);
         ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
-        int height = mapData.get(pos).height()[worldX % 16][worldZ % 16];
+        int height = 0;
+        if (mapData.containsKey(pos)) {
+            height = mapData.get(pos).height()[worldX % 16][worldZ % 16];
+        }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
         guiGraphics.pose().popPose();
