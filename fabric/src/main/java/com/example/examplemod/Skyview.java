@@ -16,6 +16,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
@@ -82,8 +83,8 @@ public class Skyview implements ModInitializer {
             ChunkPos pos = chunk.getPos();
             if (mapData.containsKey(pos)) {
                 LOGGER.info("Loading chunk %s %s from mem".formatted(pos.x, pos.z));
-                ChunkScan data = mapData.get(pos);
-                bake(data.chunkX(), data.chunkZ(), data.height(), data.isWater(), world.getMinBuildHeight(), world.getMaxBuildHeight(), 32);
+//                ChunkScan data = mapData.get(pos);
+//                bake(data.chunkX(), data.chunkZ(), data.height(), data.isWater(), world.getMinBuildHeight(), world.getMaxBuildHeight(), 32);
             }
             else {
                 ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
@@ -99,21 +100,6 @@ public class Skyview implements ModInitializer {
             Skyview.mapData.forEach((pos, data) -> {
                 ChunkScan.save(data);
             });
-        });
-        ClientPlayConnectionEvents.INIT.register((handler, client) -> {
-            try {
-                Files.createDirectories(ChunkScan.getFolder());
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
-            try {
-                for (Path path : Files.list(ChunkScan.getFolder()).toList()) {
-                    ChunkScan cs = ChunkScan.load(path);
-                    mapData.put(new ChunkPos(cs.chunkX(), cs.chunkZ()), cs);
-                }
-            } catch (IOException e) {
-                throw new RuntimeException(e);
-            }
         });
         ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
             Skyview.server = server;
