@@ -4,18 +4,9 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
-
-import java.awt.*;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-import static com.example.examplemod.Skyview.mapData;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
@@ -87,8 +78,8 @@ public class MapScreen extends Screen {
         int worldZ = (int) screenZToWorldZ(mouseY);
         ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
         int height = 0;
-        if (mapData.containsKey(pos)) {
-            height = mapData.get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
+        if (SkyviewClient.localMapData.containsKey(pos)) {
+            height = SkyviewClient.localMapData.get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
         }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
@@ -107,7 +98,7 @@ public class MapScreen extends Screen {
         // center the map on the player pos. The player's pos is affected by scaling
         guiGraphics.pose().translate(-playerX, -playerZ, 0);
         // draw textures
-        Skyview.map.forEach((ChunkPos pos, ResourceLocation textureId) -> {
+        SkyviewClient.mapTextures.forEach((ChunkPos pos, ResourceLocation textureId) -> {
             guiGraphics.blit(
                     textureId,
                     pos.getMinBlockX(), pos.getMinBlockZ(),

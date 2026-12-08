@@ -18,8 +18,6 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.ReportedNbtException;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -39,7 +37,7 @@ import java.util.HashMap;
 public class SkyviewClient implements ClientModInitializer {
     public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
     public static HashMap<ChunkPos, ResourceLocation> mapTextures = new HashMap<ChunkPos, ResourceLocation>();
-    public static HashMap<ChunkPos, ChunkScan> mapData = new HashMap<>();
+    public static HashMap<ChunkPos, ChunkScan> localMapData = new HashMap<>();
 
     @Override
     public void onInitializeClient() {
@@ -51,19 +49,19 @@ public class SkyviewClient implements ClientModInitializer {
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             ChunkPos pos = chunk.getPos();
             // ask the server for info only if we don't already have it client side
-            if (!mapData.containsKey(pos)) {
-                ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
+            if (!localMapData.containsKey(pos)) {
+                ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z, chunk.getLevel().dimension()));
             }
         });
         ClientPlayConnectionEvents.JOIN.register(((handler, sender, client) -> {
             // connect to integrated vs dedicated server
-            Path folder = client.isLocalServer() ? getFolder(client.getSingleplayerServer()) : getFolder(client.getCurrentServer());
+            Path folder = client.isLocalServer() ? SkyviewFileUtils.getFolder(client.getSingleplayerServer()) : SkyviewFileUtils.getFolder(client.getCurrentServer());
             try {
                 for (Path path : Files.list(folder).toList()) {
-                    ChunkPos pos = posFromPath(path);
-                    ChunkScan data = loadChunkData(path);
+                    ChunkPos pos = SkyviewFileUtils.posFromPath(path);
+                    ChunkScan data = SkyviewFileUtils.loadChunkData(path);
                     if (data != null) {
-                        mapData.put(pos, data);
+                        localMapData.put(pos, data);
                     }
                 }
             } catch (IOException e) {
@@ -72,18 +70,18 @@ public class SkyviewClient implements ClientModInitializer {
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             // disconnect from integrated vs dedicated server
-            Path folder = client.isLocalServer() ? getFolder(client.getSingleplayerServer()) : getFolder(client.getCurrentServer());
+            Path folder = client.isLocalServer() ? SkyviewFileUtils.getFolder(client.getSingleplayerServer()) : SkyviewFileUtils.getFolder(client.getCurrentServer());
             // save chunk data to disk
-            Skyview.mapData.forEach((pos, data) -> {
+            SkyviewClient.localMapData.forEach((pos, data) -> {
                 // check if a file with this data already exists. The nature of this data is that it doesn't need to be modified once loaded
                 Path filename = folder.resolve("c.%s.%s.dat".formatted(pos.x, pos.z));
                 if (!Files.exists(filename)) {
-                    saveChunkData(pos, data, folder.toFile());
+                    SkyviewFileUtils.saveChunkData(data, filename);
                 }
             });
             // clear map data so it doesn't carry over between worlds
-            Skyview.mapData.clear();
-            Skyview.map.clear();
+            SkyviewClient.localMapData.clear();
+            SkyviewClient.mapTextures.clear();
             Skyview.LOGGER.info("Saved chunks successfully");
         });
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
@@ -91,55 +89,13 @@ public class SkyviewClient implements ClientModInitializer {
             int maxY = context.client().level.getMaxBuildHeight();
             ChunkPos pos = new ChunkPos(payload.chunkX(), payload.chunkZ());
             // store the data client-side
-            mapData.put(pos, new ChunkScan(payload.height(), payload.isWater()));
+            localMapData.put(pos, new ChunkScan(payload.height(), payload.isWater()));
             // bake a texture based on the data
             ResourceLocation texture = bake(payload.height(), payload.isWater(), minY, maxY, 32);
             // store the texture
             mapTextures.put(pos, texture);
             Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
         });
-    }
-
-    public static ChunkPos posFromPath(Path path) {
-        String[] parts = path.getFileName().toString().split("\\.");
-        return new ChunkPos(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]));
-    }
-
-    public static Path getFolder(ServerData server) {
-        return Minecraft.getInstance().gameDirectory.toPath()
-                .resolve(Skyview.ID)
-                .resolve(server.ip);
-    }
-
-    public static Path getFolder(IntegratedServer server) {
-        return DimensionType.getStorageFolder(Level.OVERWORLD, server.getWorldPath(LevelResource.ROOT))
-                .resolve("data")
-                .resolve(Skyview.ID);
-    }
-
-    public static ChunkScan loadChunkData(Path path) {
-        try {
-            CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
-            return new ChunkScan(
-                    ChunkScan.decodeHeight(nbt.getIntArray("height")),
-                    ChunkScan.decodeWater(nbt.getLongArray("water"))
-            );
-        } catch (IOException | ReportedNbtException e) {
-            Skyview.LOGGER.error("Error loading %s".formatted(path));
-        }
-        return null;
-    }
-
-    public static void saveChunkData(ChunkPos pos, ChunkScan data, File file) {
-        CompoundTag nbt = new CompoundTag();
-        nbt.putIntArray("height", ChunkScan.encodeHeight(data.height()));
-        nbt.putLongArray("water", ChunkScan.encodeWater(data.isWater()));
-        try {
-            NbtIo.writeCompressed(nbt, file.toPath());
-            Skyview.LOGGER.info("Saving data to %s".formatted(file.getAbsoluteFile()));
-        } catch (IOException e) {
-            Skyview.LOGGER.error("Error writing terrain data file for %s %s.".formatted(pos.x, pos.z));
-        }
     }
 
     public static ResourceLocation bake(int[][] heightData, boolean[][] waterData, int minY, int maxY, int numColors) {

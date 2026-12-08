@@ -1,12 +1,15 @@
 package com.example.examplemod;
 
 import io.netty.buffer.ByteBuf;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 
-public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] height, boolean[][] isWater) implements CustomPacketPayload {
+public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim, int[][] height, boolean[][] isWater) implements CustomPacketPayload {
     public static final ResourceLocation CHUNK_SCAN_S2C_PAYLOAD_ID = ResourceLocation.fromNamespaceAndPath(Skyview.ID, "chunk_scan_s2c");
     public static final CustomPacketPayload.Type<ChunkScanS2CPacket> ID = new CustomPacketPayload.Type<>(CHUNK_SCAN_S2C_PAYLOAD_ID);
 
@@ -74,6 +77,7 @@ public record ChunkScanS2CPacket(int chunkX, int chunkZ, int[][] height, boolean
     public static final StreamCodec<ByteBuf, ChunkScanS2CPacket> CODEC = StreamCodec.composite(
             ByteBufCodecs.VAR_INT, ChunkScanS2CPacket::chunkX,
             ByteBufCodecs.VAR_INT, ChunkScanS2CPacket::chunkZ,
+            ResourceKey.streamCodec(Registries.DIMENSION), ChunkScanS2CPacket::dim,
             INT_GRID_STREAM_CODEC, ChunkScanS2CPacket::height,
             BOOL_GRID_STREAM_CODEC, ChunkScanS2CPacket::isWater,
             ChunkScanS2CPacket::new

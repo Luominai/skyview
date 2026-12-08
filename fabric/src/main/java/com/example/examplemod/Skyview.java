@@ -1,41 +1,34 @@
 package com.example.examplemod;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.ReportedNbtException;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.client.KeyMapping;
-import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -45,8 +38,6 @@ public class Skyview implements ModInitializer {
     public static final String ID = "skyview";
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
     public static final Map<ResourceKey<Level>, ChunkScanner> SCANNERS = new HashMap<>();
-    public static HashMap<ChunkPos, ResourceLocation> map = new HashMap<ChunkPos, ResourceLocation>();
-    public static HashMap<ChunkPos, ChunkScan> mapData = new HashMap<>();
     public static MinecraftServer server;
 
     @Override
@@ -62,7 +53,14 @@ public class Skyview implements ModInitializer {
         PayloadTypeRegistry.playC2S().register(ChunkScanC2SPacket.ID, ChunkScanC2SPacket.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
             CompletableFuture.supplyAsync(() -> {
-                scanChunk(context.server().overworld(), payload.chunkX(), payload.chunkZ());
+                ServerLevel level = server.getLevel(payload.dim());
+                ChunkScanner scanner = getScanner(level);
+                ChunkScan data = scanner.scanChunk(payload.chunkX(), payload.chunkZ());
+                if (server.isDedicatedServer()) {
+                    SkyviewFileUtils.saveChunkData(data, context.player().getStringUUID());
+                }
+                ChunkScanS2CPacket packet = new ChunkScanS2CPacket(payload.chunkX(), payload.chunkZ(), payload.dim(), data.height(), data.isWater());
+                ServerPlayNetworking.send(context.player(), packet);
                 return null;
             });
         }));
@@ -87,7 +85,7 @@ public class Skyview implements ModInitializer {
 
     public static void scanChunk(ServerLevel level, int x1, int z1) {
         ChunkScan data = Skyview.getScanner(level).scanChunk(x1, z1);
-        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data.height(), data.isWater());
+        ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, level.dimension(), data.height(), data.isWater());
         for (ServerPlayer player : PlayerLookup.world(level)) {
             ServerPlayNetworking.send(player, packet);
         }
