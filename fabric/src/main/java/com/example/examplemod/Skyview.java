@@ -11,7 +11,9 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -41,12 +43,11 @@ import java.util.concurrent.TimeUnit;
 
 public class Skyview implements ModInitializer {
     public static final String ID = "skyview";
-    public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
     public static final Logger LOGGER = LoggerFactory.getLogger(ID);
     public static final Map<ResourceKey<Level>, ChunkScanner> SCANNERS = new HashMap<>();
-    public static MinecraftServer server;
     public static HashMap<ChunkPos, ResourceLocation> map = new HashMap<ChunkPos, ResourceLocation>();
     public static HashMap<ChunkPos, ChunkScan> mapData = new HashMap<>();
+    public static MinecraftServer server;
 
     @Override
     public void onInitialize() {
@@ -56,116 +57,36 @@ public class Skyview implements ModInitializer {
         // project.
 
         // Use Fabric to bootstrap the Common mod.
-        Constants.LOG.info("Hello Fabric world!");
-        CommonClass.init();
-        ClientTickEvents.END_CLIENT_TICK.register((mc) -> {
-            while (OPEN_MAP.consumeClick()) {
-                mc.setScreen(new MapScreen());
-            }
-        });
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ChunkScanC2SPacket.ID, ChunkScanC2SPacket.CODEC);
-        ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
-            int minY = context.client().level.getMinBuildHeight();
-            int maxY = context.client().level.getMaxBuildHeight();
-            mapData.put(new ChunkPos(payload.chunkX(), payload.chunkZ()), new ChunkScan(
-                    payload.chunkX(), payload.chunkZ(),
-                    payload.height(), payload.isWater()
-            ));
-            bake(payload.chunkX(), payload.chunkZ(), payload.height(), payload.isWater(), minY, maxY, 32);
-        });
-        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
-            ChunkPos pos = chunk.getPos();
-            if (mapData.containsKey(pos)) {
-                LOGGER.info("Loading chunk %s %s from mem".formatted(pos.x, pos.z));
-//                ChunkScan data = mapData.get(pos);
-//                bake(data.chunkX(), data.chunkZ(), data.height(), data.isWater(), world.getMinBuildHeight(), world.getMaxBuildHeight(), 32);
-            }
-            else {
-                ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z));
-            }
-        });
         ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
             CompletableFuture.supplyAsync(() -> {
                 scanChunk(context.server().overworld(), payload.chunkX(), payload.chunkZ());
                 return null;
             });
         }));
-        ClientPlayConnectionEvents.DISCONNECT.register((clientPacketListener, minecraft) -> {
-            Skyview.mapData.forEach((pos, data) -> {
-                ChunkScan.save(data);
-            });
-        });
-        ServerLifecycleEvents.SERVER_STARTED.register((MinecraftServer server) -> {
+        ServerLifecycleEvents.SERVER_STARTED.register((server) -> {
             Skyview.server = server;
-            SCANNERS.put(Level.OVERWORLD, new ChunkScanner(Level.OVERWORLD));
+        });
+        ServerLifecycleEvents.SERVER_STOPPED.register((server) -> {
+            Skyview.server = null;
+        });
+        ServerWorldEvents.LOAD.register((server, level) -> {
+            ResourceKey<Level> dim = level.dimension();
+            SCANNERS.put(dim, new ChunkScanner(level));
         });
     }
 
-    public static ChunkScanner getScanner(ResourceKey<Level> dim) {
+    public static ChunkScanner getScanner(ServerLevel level) {
         return Skyview.SCANNERS.computeIfAbsent(
-                dim,
-                k -> new ChunkScanner(dim)
+                level.dimension(),
+                k -> new ChunkScanner(level)
         );
     }
 
-    public static int getColorFromHeight(int height, boolean isWater, int minY, int maxY, int numColors) {
-        int blocksPerBand = ((maxY - minY) / numColors);
-        int band = (height - minY) / blocksPerBand;
-        int value = (255 / numColors) * band;
-        int waterValue = isWater ? value + 2 * band : value;
-        return FastColor.ARGB32.color(255, waterValue, value, value);
-    }
-
-    public static void bake(int chunkX, int chunkZ, int[][] heightData, boolean[][] waterData, int minY, int maxY, int numColors) {
-        ChunkPos pos = new ChunkPos(chunkX, chunkZ);
-        DynamicTexture chunkTexture;
-        if (map.containsKey(pos)) {
-            ResourceLocation id = map.get(pos);
-            chunkTexture = (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(id);
-        }
-        else {
-            chunkTexture = new DynamicTexture(16, 16, true);
-        }
-        NativeImage pixels = chunkTexture.getPixels();
-        int prevColor = 0;
-        for (int x = 0; x < 16; x++) {
-            for (int z = 0; z < 16; z++) {
-                int height = heightData[x][z];
-                boolean isWater = waterData[x][z];
-                assert chunkTexture.getPixels() != null;
-                int color = getColorFromHeight(height, isWater, minY, maxY, numColors);
-                assert pixels != null;
-                if (z > 0) {
-                    if (prevColor != color) {
-                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
-                        prevColor = color;
-                        continue;
-                    }
-                }
-                if (x > 0) {
-                    if (color != pixels.getPixelRGBA(x - 1, z) && pixels.getPixelRGBA(x - 1, z) != 0xFFDDDDDD) {
-                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
-                        prevColor = color;
-                        continue;
-                    }
-                }
-                pixels.setPixelRGBA(x, z, color);
-                prevColor = color;
-            }
-        }
-        chunkTexture.upload();
-        if (!map.containsKey(pos)) {
-            ResourceLocation textureId = Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
-            map.put(pos, textureId);
-        }
-//        LOGGER.info("baked chunk at %s".formatted(pos.toString()));
-    }
-
     public static void scanChunk(ServerLevel level, int x1, int z1) {
-        ResourceKey<Level> dim = level.dimension();
-        ChunkScan data = Skyview.getScanner(dim).scanChunk(x1, z1);
+        ChunkScan data = Skyview.getScanner(level).scanChunk(x1, z1);
         ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, data.height(), data.isWater());
         for (ServerPlayer player : PlayerLookup.world(level)) {
             ServerPlayNetworking.send(player, packet);

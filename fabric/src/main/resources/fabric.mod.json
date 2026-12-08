@@ -17,6 +17,9 @@
     "entrypoints": {
         "main": [
           "com.example.examplemod.Skyview"
+        ],
+        "client": [
+          "com.example.examplemod.SkyviewClient"
         ]
     },
     "mixins": [

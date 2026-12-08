@@ -16,8 +16,6 @@ import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
 public class ChunkScanner {
-    public static final boolean DEBUG = false;
-
     private final ServerLevel level;
     private final RandomState randomState;
     private final NoiseGeneratorSettings generatorSettings;
@@ -26,8 +24,8 @@ public class ChunkScanner {
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     private static final BlockState STONE = Blocks.STONE.defaultBlockState();
 
-    public ChunkScanner(ResourceKey<Level> dim) {
-        this.level = Skyview.server.getLevel(dim);
+    public ChunkScanner(ServerLevel level) {
+        this.level = level;
         this.randomState = level.getChunkSource().randomState();
         NoiseBasedChunkGenerator gen = (NoiseBasedChunkGenerator)level.getChunkSource().getGenerator();
         NoiseGeneratorSettings genSettings = gen.generatorSettings().value();
@@ -95,7 +93,7 @@ public class ChunkScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        ChunkScan data = new ChunkScan(chunkX, chunkZ, new int[16][16], new boolean[16][16]);
+        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16]);
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
@@ -171,17 +169,6 @@ public class ChunkScanner {
 
         // just gonna call this for parity with the actual code. probably stops a memory leak? Maybe idk
         noiseChunk.stopInterpolation();
-
-        if (DEBUG) {
-            for (int[] row : data.height()) {
-                String a = "";
-                for (int val : row) {
-                    a += val;
-                    a += " ";
-                }
-                Skyview.LOGGER.info(a);
-            }
-        }
         return data;
     }
 }

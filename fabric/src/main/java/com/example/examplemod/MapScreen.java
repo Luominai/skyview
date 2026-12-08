@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
@@ -14,60 +15,25 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import static com.example.examplemod.Skyview.bake;
 import static com.example.examplemod.Skyview.mapData;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
-
-    protected MapScreen() {
-        super(Component.literal("Skyview Map"));
-    }
-    double playerX = 0;
-    double playerZ = 0;
+    double playerX = minecraft.player.getBlockX();
+    double playerZ = minecraft.player.getBlockZ();
     double drawOffsetX = 0;
     double drawOffsetZ = 0;
     int scaleIndex = 6;
     float[] scales = {
             0.1074f, 0.1342f, 0.1678f, 0.2097f, 0.2621f, 0.32768f, 0.4096f, 0.512f, 0.64f, 0.8f, 1f, 1.25f, 2.25f, 3.35f, 5.0625f
     };
-    static boolean loadedDisk;
 
-    @Override
-    protected void init() {
-        super.init();
-        drawOffsetX = 0;
-        drawOffsetZ = 0;
-        playerX = minecraft.player.getBlockX();
-        playerZ = minecraft.player.getBlockZ();
-
-        if (!loadedDisk) {
-            loadDisk();
-            loadedDisk = true;
-        }
-    }
-
-    public static void loadDisk() {
-        try {
-            Files.createDirectories(ChunkScan.getFolder());
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
-        try {
-            for (Path path : Files.list(ChunkScan.getFolder()).toList()) {
-                ClientLevel world = Minecraft.getInstance().level;
-                ChunkScan data = ChunkScan.load(path);
-                mapData.put(new ChunkPos(data.chunkX(), data.chunkZ()), data);
-                bake(data.chunkX(), data.chunkZ(), data.height(), data.isWater(), world.getMinBuildHeight(), world.getMaxBuildHeight(), 32);
-            }
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+    protected MapScreen() {
+        super(Component.literal("Skyview Map"));
     }
 
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        float scale = scales[scaleIndex];
         super.render(guiGraphics, mouseX, mouseY, partialTick);
 
         drawMap(guiGraphics);
@@ -122,7 +88,7 @@ public class MapScreen extends Screen {
         ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
         int height = 0;
         if (mapData.containsKey(pos)) {
-            height = mapData.get(pos).height()[worldX % 16][worldZ % 16];
+            height = mapData.get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
         }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
