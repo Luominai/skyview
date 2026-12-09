@@ -102,6 +102,7 @@ public class Skyview implements ModInitializer {
 
     public static void scanChunk(ServerLevel level, int x1, int z1) {
         ChunkScan data = Skyview.getScanner(level).scanChunk(x1, z1);
+//        ChunkScan data = Skyview.getScanner(level).scanWithPreliminaryHeuristic(x1, z1);
         ChunkScanS2CPacket packet = new ChunkScanS2CPacket(x1, z1, level.dimension(), data.height(), data.isWater(), data.minY(), data.maxY());
         for (ServerPlayer player : PlayerLookup.world(level)) {
             ServerPlayNetworking.send(player, packet);

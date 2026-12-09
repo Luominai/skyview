@@ -1,6 +1,7 @@
 package com.example.examplemod;
 
 import com.example.examplemod.mixin.NoiseChunkAccessor;
+import com.google.common.base.Predicate;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
 import net.minecraft.core.QuartPos;
@@ -14,6 +15,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
+
+import java.util.function.IntPredicate;
 
 public class ChunkScanner {
     private final ServerLevel level;
@@ -78,6 +81,159 @@ public class ChunkScanner {
         );
     }
 
+    public ChunkScan scanChunk(int chunkX, int chunkZ) {
+//        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
+//        return scanChunkNoise(chunkX, chunkZ);
+        return scanChunkPreliminary(chunkX, chunkZ);
+    }
+
+    public ChunkScan scanWithPreliminaryHeuristic(int chunkX, int chunkZ) {
+        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+
+        int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
+        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
+        int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
+        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+        boolean[][] seen = new boolean[16][16]; // values defaults to false
+        noiseChunk.initializeForFirstCellX();
+
+        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+            // creates a slice of noice for the cells at the current x index
+            // swap slices is called after the inner loops finish. It's probably important
+            // because without it, the noise is very jagged
+            noiseChunk.advanceCellX(cellIndexX);
+
+            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
+                // init a counter for this vertical stack of cells.
+                // when this counter reaches 16, the surface is fully discovered
+                int heightsDiscovered = 0;
+
+                // calculate the preliminary height at this cell and use that estimate to start cellIndexY at a lower number
+                // we add 8 because the prelim height is usually 8 below the actual surface
+                // we actually need a bigger number as a buffer
+                int prelim = noiseChunk.preliminarySurfaceLevel(
+                        chunkPos.getMinBlockX() + (cellCountX << 2),
+                        chunkPos.getMinBlockX() + (cellCountZ << 2)
+                ) + 32;
+
+                // convert the height to a preliminary cellIndexY
+                int prelimIndexY = prelim / cellHeight - minCellY;
+
+                // first get the blockstate at the preliminary height
+                noiseChunk.selectCellYZ(prelimIndexY, cellIndexZ);
+                noiseChunk.updateForX(minBlockX + cellIndexX * cellWidth, 0);
+                noiseChunk.updateForZ(minBlockZ + cellIndexZ * cellWidth, 0);
+                noiseChunk.updateForY(prelim, (double) (cellHeight - 1) / cellHeight);
+                BlockState sample = ((NoiseChunkAccessor) noiseChunk).skyview$getInterpolatedState();
+
+                // variables controlling iterating through the cell
+                // if it is air, we can keep going down looking for stone
+                int cellIterationDirection = -1; // -1 means we iterate down. 1 means we iterate up
+                BlockState skipOver = AIR;
+                int blockYAdjustment = 0;
+                IntPredicate shouldContinue = (i) -> i >= 0;
+
+                // if it is stone, we should iterate up instead looking for air
+                if (sample == STONE) {
+                    cellIterationDirection = 1;
+                    skipOver = STONE;
+                    blockYAdjustment = -1;
+                    shouldContinue = (i) -> i < minCellY + cellCountY;
+                }
+
+                outsideCellLoop:
+                for (int cellIndexY = prelimIndexY; shouldContinue.test(cellIndexY); cellIndexY+=cellIterationDirection) {
+                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+
+                    for (int cellX = 0; cellX < cellWidth; cellX++) {
+                        int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+                        double cellXPercent = (double)cellX / (double)cellWidth;
+                        noiseChunk.updateForX(blockX, cellXPercent);
+
+                        for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+                            int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+                            double cellZPercent = (double)cellZ / (double)cellWidth;
+                            noiseChunk.updateForZ(blockZ, cellZPercent);
+
+                            // within this chunk, track the [x, z] for which a y value has been found
+                            // this is so we can skip over those [x, z] values as we scan
+                            if (seen[blockX - minBlockX][blockZ - minBlockZ]) {
+                                continue;
+                            }
+
+                            int startCellY = cellHeight - 1;
+                            IntPredicate cellContinue = (i) -> i >= 0;
+
+                            if (cellIterationDirection == 1) {
+                                startCellY = 0;
+                                cellContinue = (i) -> i < cellHeight;
+                            }
+
+                            outsideColLoop:
+                            for (int cellY = startCellY; cellContinue.test(cellY); cellY+=cellIterationDirection) {
+                                int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+                                double cellYPercent = (double)cellY / (double)cellHeight;
+                                noiseChunk.updateForY(blockY, cellYPercent);
+
+                                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+                                if (blockState == null) {
+                                    blockState = this.generatorSettings.defaultBlock();
+                                }
+
+                                if (blockState != skipOver) {
+                                    heightsDiscovered += 1;
+                                    seen[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY + blockYAdjustment;
+
+                                    if (blockState == WATER) {
+                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    }
+
+                                    // if this was the last [x, z] we needed, stop the cell loop
+                                    if (heightsDiscovered == 16) {
+                                        break outsideCellLoop;
+                                    }
+                                    // otherwise, stay within the cell, but change the [x, z]
+                                    else {
+                                        break outsideColLoop;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // forgot about this. This has something to do with interpolation
+            // important for making the map not look like ass
+            noiseChunk.swapSlices();
+        }
+
+        // just gonna call this for parity with the actual code. probably stops a memory leak? Maybe idk
+        noiseChunk.stopInterpolation();
+        return data;
+    }
+
+    public ChunkScan scanChunkPreliminary(int chunkX, int chunkZ) {
+        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
+        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+
+        for (int i = 0; i < 16; i++) {
+            for (int j = 0; j < 16; j++) {
+                data.height()[i][j] = noiseChunk.preliminarySurfaceLevel(i + minBlockX, j + minBlockZ);
+            }
+        }
+        return data;
+    }
+
     // https://minecraft.wiki/w/Cave
     // MC wiki says noise caves are generated with the base terrain.
     // we could extend this code to mark noise caves
@@ -94,103 +250,94 @@ public class ChunkScanner {
     // no actually, preliminarySurface is stepping by cell height, making it much cheaper anyways
     // actual surface is usually 8 blocks above preliminary surface https://gist.github.com/jacobsjo/0ce1f9d02e5c3e490e228ac5ad810482
     // but worldgen mods might increase jaggedness and mess up that heuristic
-    public ChunkScan scanChunk(int chunkX, int chunkZ) {
+    public ChunkScan scanChunkNoise(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
 
-//        int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();
-//        int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();
-//        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
-//        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
-//        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
+        int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
+        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
+        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
-//        int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
+        int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
         ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+        boolean[][] seen = new boolean[16][16]; // values defaults to false
+        noiseChunk.initializeForFirstCellX();
 
-        for (int i = 0; i < 16; i++) {
-            for (int j = 0; j < 16; j++) {
-                data.height()[i][j] = noiseChunk.preliminarySurfaceLevel(i + minBlockX, j + minBlockZ);
+        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
+            // creates a slice of noice for the cells at the current x index
+            // swap slices is called after the inner loops finish. It's probably important
+            // because without it, the noise is very jagged
+            noiseChunk.advanceCellX(cellIndexX);
+
+            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
+                // init a counter for this vertical stack of cells.
+                // when this counter reaches 16, the surface is fully discovered
+                int heightsDiscovered = 0;
+
+                outsideCellLoop:
+                for (int cellIndexY = cellCountY - 1; cellIndexY >= 0; cellIndexY--) {
+                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+
+                    for (int cellX = 0; cellX < cellWidth; cellX++) {
+                        int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+                        double cellXPercent = (double)cellX / (double)cellWidth;
+                        noiseChunk.updateForX(blockX, cellXPercent);
+
+                        for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
+                            int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+                            double cellZPercent = (double)cellZ / (double)cellWidth;
+                            noiseChunk.updateForZ(blockZ, cellZPercent);
+
+                            // within this chunk, track the [x, z] for which a y value has been found
+                            // this is so we can skip over those [x, z] values as we scan
+                            if (seen[blockX - minBlockX][blockZ - minBlockZ]) {
+                                continue;
+                            }
+
+                            outsideColLoop:
+                            for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
+                                int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
+                                double cellYPercent = (double)cellY / (double)cellHeight;
+                                noiseChunk.updateForY(blockY, cellYPercent);
+
+                                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+                                if (blockState == null) {
+                                    blockState = this.generatorSettings.defaultBlock();
+                                }
+
+                                if (blockState != AIR) {
+                                    heightsDiscovered += 1;
+                                    seen[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+
+                                    if (blockState == WATER) {
+                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                    }
+
+                                    // if this was the last [x, z] we needed, stop the cell loop
+                                    if (heightsDiscovered == 16) {
+                                        break outsideCellLoop;
+                                    }
+                                    // otherwise, stay within the cell, but change the [x, z]
+                                    else {
+                                        break outsideColLoop;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
+            // forgot about this. This has something to do with interpolation
+            // important for making the map not look like ass
+            noiseChunk.swapSlices();
         }
+
+        // just gonna call this for parity with the actual code. probably stops a memory leak? Maybe idk
+        noiseChunk.stopInterpolation();
         return data;
-
-
-//        boolean[][] seen = new boolean[16][16]; // values defaults to false
-//        noiseChunk.initializeForFirstCellX();
-//
-//        for (int cellIndexX = 0; cellIndexX < cellCountX; cellIndexX++) {
-//            // creates a slice of noice for the cells at the current x index
-//            // swap slices is called after the inner loops finish. It's probably important
-//            // because without it, the noise is very jagged
-//            noiseChunk.advanceCellX(cellIndexX);
-//
-//            for (int cellIndexZ = 0; cellIndexZ < cellCountZ; cellIndexZ++) {
-//                // init a counter for this vertical stack of cells.
-//                // when this counter reaches 16, the surface is fully discovered
-//                int heightsDiscovered = 0;
-//
-//                outsideCellLoop:
-//                for (int cellIndexY = cellCountY - 1; cellIndexY >= 0; cellIndexY--) {
-//                    noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
-//
-//                    for (int cellX = 0; cellX < cellWidth; cellX++) {
-//                        int blockX = minBlockX + cellIndexX * cellWidth + cellX;
-//                        double cellXPercent = (double)cellX / (double)cellWidth;
-//                        noiseChunk.updateForX(blockX, cellXPercent);
-//
-//                        for (int cellZ = 0; cellZ < cellWidth; cellZ++) {
-//                            int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
-//                            double cellZPercent = (double)cellZ / (double)cellWidth;
-//                            noiseChunk.updateForZ(blockZ, cellZPercent);
-//
-//                            // within this chunk, track the [x, z] for which a y value has been found
-//                            // this is so we can skip over those [x, z] values as we scan
-//                            if (seen[blockX - minBlockX][blockZ - minBlockZ]) {
-//                                continue;
-//                            }
-//
-//                            outsideColLoop:
-//                            for (int cellY = cellHeight - 1; cellY >= 0; cellY--) {
-//                                int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
-//                                double cellYPercent = (double)cellY / (double)cellHeight;
-//                                noiseChunk.updateForY(blockY, cellYPercent);
-//
-//                                BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
-//                                if (blockState == null) {
-//                                    blockState = this.generatorSettings.defaultBlock();
-//                                }
-//
-//                                if (blockState != AIR) {
-//                                    heightsDiscovered += 1;
-//                                    seen[blockX - minBlockX][blockZ - minBlockZ] = true;
-//                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY;
-//
-//                                    if (blockState == WATER) {
-//                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
-//                                    }
-//
-//                                    // if this was the last [x, z] we needed, stop the cell loop
-//                                    if (heightsDiscovered == 16) {
-//                                        break outsideCellLoop;
-//                                    }
-//                                    // otherwise, stay within the cell, but change the [x, z]
-//                                    else {
-//                                        break outsideColLoop;
-//                                    }
-//                                }
-//                            }
-//                        }
-//                    }
-//                }
-//            }
-//            // forgot about this. This has something to do with interpolation
-//            // important for making the map not look like ass
-//            noiseChunk.swapSlices();
-//        }
-//
-//        // just gonna call this for parity with the actual code. probably stops a memory leak? Maybe idk
-//        noiseChunk.stopInterpolation();
-//        return data;
     }
 }
