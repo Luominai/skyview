@@ -13,10 +13,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.ReportedNbtException;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
@@ -36,8 +38,8 @@ import java.util.HashMap;
  */
 public class SkyviewClient implements ClientModInitializer {
     public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
-    public static HashMap<ChunkPos, ResourceLocation> mapTextures = new HashMap<ChunkPos, ResourceLocation>();
-    public static HashMap<ChunkPos, ChunkScan> localMapData = new HashMap<>();
+    public static final HashMap<ResourceKey<Level>, MapStorage> MAPS = new HashMap<>();
+    public static Path saveFolder = null;
 
     @Override
     public void onInitializeClient() {
@@ -48,20 +50,38 @@ public class SkyviewClient implements ClientModInitializer {
         });
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             ChunkPos pos = chunk.getPos();
+            MapStorage map = SkyviewClient.getMap(world.dimension());
             // ask the server for info only if we don't already have it client side
-            if (!localMapData.containsKey(pos)) {
+            if (!map.data().containsKey(pos)) {
                 ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z, chunk.getLevel().dimension()));
             }
         });
         ClientPlayConnectionEvents.JOIN.register(((handler, sender, client) -> {
             // connect to integrated vs dedicated server
-            Path folder = client.isLocalServer() ? SkyviewFileUtils.getFolder(client.getSingleplayerServer()) : SkyviewFileUtils.getFolder(client.getCurrentServer());
+            // this gets a folder containing subfolders for each dimension
+            Path folder = client.isLocalServer() ?
+                    SkyviewFileUtils.getFolder(client.getSingleplayerServer()) :
+                    SkyviewFileUtils.getFolder(client.getCurrentServer());
+            // save this folder so we can reference it on disconnect
+            SkyviewClient.saveFolder = folder;
             try {
-                for (Path path : Files.list(folder).toList()) {
-                    ChunkPos pos = SkyviewFileUtils.posFromPath(path);
-                    ChunkScan data = SkyviewFileUtils.loadChunkData(path);
-                    if (data != null) {
-                        localMapData.put(pos, data);
+                // create directory if it doesn't exist
+                Files.createDirectories(folder);
+                // iterate over the dimensions, loading data for each
+                for (Path dimSubfolder : Files.list(folder).toList()) {
+                    String subfolderName = dimSubfolder.getFileName().toString();
+                    ResourceKey<Level> dim = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(subfolderName));
+
+                    // iterate over the .dat files inside
+                    MapStorage map = SkyviewClient.getMap(dim);
+                    for (Path file : Files.list(folder.resolve(subfolderName)).toList()) {
+                        ChunkPos pos = SkyviewFileUtils.posFromPath(file);
+                        ChunkScan data = SkyviewFileUtils.loadChunkData(file);
+
+                        // if we load the data successfully, add it to the dimension map
+                        if (data != null) {
+                            map.data().put(pos, data);
+                        }
                     }
                 }
             } catch (IOException e) {
@@ -69,33 +89,45 @@ public class SkyviewClient implements ClientModInitializer {
             }
         }));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
-            // disconnect from integrated vs dedicated server
-            Path folder = client.isLocalServer() ? SkyviewFileUtils.getFolder(client.getSingleplayerServer()) : SkyviewFileUtils.getFolder(client.getCurrentServer());
             // save chunk data to disk
-            SkyviewClient.localMapData.forEach((pos, data) -> {
-                // check if a file with this data already exists. The nature of this data is that it doesn't need to be modified once loaded
-                Path filename = folder.resolve("c.%s.%s.dat".formatted(pos.x, pos.z));
-                if (!Files.exists(filename)) {
-                    SkyviewFileUtils.saveChunkData(data, filename);
-                }
+            SkyviewClient.MAPS.forEach((dim, map) -> {
+                Path dimSubfolder = saveFolder.resolve(dim.location().getPath());
+                map.data().forEach((pos, data) -> {
+                    // check if a file with this data already exists. The nature of this data is that it doesn't need to be modified once loaded
+                    Path filename = dimSubfolder.resolve("c.%s.%s.dat".formatted(pos.x, pos.z));
+                    if (!Files.exists(filename)) {
+                        SkyviewFileUtils.saveChunkData(data, filename);
+                    }
+                });
+                // clear map data so it doesn't carry over between worlds
+                // note: we don't clear SkyviewClient.MAPS. This means there are still entries in the map for each dimension
+                // but the MapStorage objects in those classes have empty data and texture hashmaps
+                // keeping those empty entries means we don't need to allocate new Hashmaps when switching worlds
+                map.data().clear();
+                map.textures().clear();
+                Skyview.LOGGER.info("Saved chunks successfully for %s".formatted(dim.location().getPath()));
             });
-            // clear map data so it doesn't carry over between worlds
-            SkyviewClient.localMapData.clear();
-            SkyviewClient.mapTextures.clear();
-            Skyview.LOGGER.info("Saved chunks successfully");
         });
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             int minY = context.client().level.getMinBuildHeight();
             int maxY = context.client().level.getMaxBuildHeight();
             ChunkPos pos = new ChunkPos(payload.chunkX(), payload.chunkZ());
+            MapStorage map = SkyviewClient.getMap(payload.dim());
             // store the data client-side
-            localMapData.put(pos, new ChunkScan(payload.height(), payload.isWater()));
+            map.data().put(pos, new ChunkScan(payload.height(), payload.isWater()));
             // bake a texture based on the data
             ResourceLocation texture = bake(payload.height(), payload.isWater(), minY, maxY, 32);
             // store the texture
-            mapTextures.put(pos, texture);
+            map.textures().put(pos, texture);
             Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
         });
+    }
+
+    public static MapStorage getMap(ResourceKey<Level> dim) {
+        return SkyviewClient.MAPS.computeIfAbsent(
+                dim,
+                k -> new MapStorage(new HashMap<>(), new HashMap<>())
+        );
     }
 
     public static ResourceLocation bake(int[][] heightData, boolean[][] waterData, int minY, int maxY, int numColors) {

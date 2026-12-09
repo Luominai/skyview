@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -51,14 +52,30 @@ public class Skyview implements ModInitializer {
         CommandRegistrationCallback.EVENT.register(Skyview::scanChunk);
         PayloadTypeRegistry.playS2C().register(ChunkScanS2CPacket.ID, ChunkScanS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ChunkScanC2SPacket.ID, ChunkScanC2SPacket.CODEC);
+
+        // when a client asks for a scan of a chunk
         ServerPlayNetworking.registerGlobalReceiver(ChunkScanC2SPacket.ID, ((payload, context) -> {
+            // perform the scan asynchronously to not block the main thread
             CompletableFuture.supplyAsync(() -> {
+                // get the right scanner
                 ServerLevel level = server.getLevel(payload.dim());
                 ChunkScanner scanner = getScanner(level);
+
+                // perform the scan
                 ChunkScan data = scanner.scanChunk(payload.chunkX(), payload.chunkZ());
+
+                // save the data to disk if this is a dedicated server
                 if (server.isDedicatedServer()) {
-                    SkyviewFileUtils.saveChunkData(data, context.player().getStringUUID());
+                    Path folder = SkyviewFileUtils.getFolder(server, payload.dim());
+                    try {
+                        Files.createDirectories(folder);
+                    } catch (IOException e) {
+                        throw new RuntimeException(e);
+                    }
+                    SkyviewFileUtils.saveChunkData(data, folder);
                 }
+
+                // reply to the client
                 ChunkScanS2CPacket packet = new ChunkScanS2CPacket(payload.chunkX(), payload.chunkZ(), payload.dim(), data.height(), data.isWater());
                 ServerPlayNetworking.send(context.player(), packet);
                 return null;

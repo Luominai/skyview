@@ -5,19 +5,25 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+
+import java.util.HashMap;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
-    double playerX = minecraft.player.getBlockX();
-    double playerZ = minecraft.player.getBlockZ();
+    double playerX = Minecraft.getInstance().player.getBlockX();
+    double playerZ = Minecraft.getInstance().player.getBlockZ();
     double drawOffsetX = 0;
     double drawOffsetZ = 0;
     int scaleIndex = 6;
     float[] scales = {
             0.1074f, 0.1342f, 0.1678f, 0.2097f, 0.2621f, 0.32768f, 0.4096f, 0.512f, 0.64f, 0.8f, 1f, 1.25f, 2.25f, 3.35f, 5.0625f
     };
+    ResourceKey<Level> dim = Minecraft.getInstance().player.clientLevel.dimension();
+    MapStorage map = SkyviewClient.getMap(dim);
 
     protected MapScreen() {
         super(Component.literal("Skyview Map"));
@@ -78,8 +84,8 @@ public class MapScreen extends Screen {
         int worldZ = (int) screenZToWorldZ(mouseY);
         ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
         int height = 0;
-        if (SkyviewClient.localMapData.containsKey(pos)) {
-            height = SkyviewClient.localMapData.get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
+        if (map.data().containsKey(pos)) {
+            height = map.data().get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
         }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
@@ -98,7 +104,7 @@ public class MapScreen extends Screen {
         // center the map on the player pos. The player's pos is affected by scaling
         guiGraphics.pose().translate(-playerX, -playerZ, 0);
         // draw textures
-        SkyviewClient.mapTextures.forEach((ChunkPos pos, ResourceLocation textureId) -> {
+        map.textures().forEach((ChunkPos pos, ResourceLocation textureId) -> {
             guiGraphics.blit(
                     textureId,
                     pos.getMinBlockX(), pos.getMinBlockZ(),
@@ -112,7 +118,7 @@ public class MapScreen extends Screen {
     }
 
     public void drawPlayer(GuiGraphics guiGraphics) {
-        float playerRotation = ((float) Math.round(minecraft.player.getYRot() / 360f * PLAYER_ROTATION_STEPS) / PLAYER_ROTATION_STEPS) * 360f;
+        float playerRotation = ((float) Math.round(Minecraft.getInstance().player.getYRot() / 360f * PLAYER_ROTATION_STEPS) / PLAYER_ROTATION_STEPS) * 360f;
         guiGraphics.pose().pushPose();
         // draw offset due to mouse movement. The map will be centered on the player so there's no need to factor in playerX/Z
         guiGraphics.pose().translate(-drawOffsetX, -drawOffsetZ, 0);

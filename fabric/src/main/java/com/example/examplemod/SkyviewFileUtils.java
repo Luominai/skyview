@@ -16,6 +16,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 public class SkyviewFileUtils {
@@ -25,27 +26,36 @@ public class SkyviewFileUtils {
     }
 
     // for clients connected to a remote server
+    public static Path getFolder(ServerData server) {
+        return Minecraft.getInstance().gameDirectory.toPath()
+                .resolve(Skyview.ID)
+                .resolve(server.ip);
+    }
     public static Path getFolder(ServerData server, ResourceKey<Level> dim) {
         return Minecraft.getInstance().gameDirectory.toPath()
                 .resolve(Skyview.ID)
                 .resolve(server.ip)
-                .resolve(dim.toString());
+                .resolve(dim.location().getPath());
     }
 
     // for clients connected to an integrated server
+    public static Path getFolder(IntegratedServer server) {
+        return server.getWorldPath(LevelResource.ROOT)
+                .resolve("data")
+                .resolve(Skyview.ID);
+    }
     public static Path getFolder(IntegratedServer server, ResourceKey<Level> dim) {
-        return DimensionType.getStorageFolder(dim, server.getWorldPath(LevelResource.ROOT))
+        return server.getWorldPath(LevelResource.ROOT)
                 .resolve("data")
                 .resolve(Skyview.ID)
-                .resolve(dim.toString());
+                .resolve(dim.location().getPath());
     }
 
     // for dedicated servers
-    public static Path getFolder(MinecraftServer server, ServerPlayer player, ResourceKey<Level> dim) {
+    public static Path getFolder(MinecraftServer server, ResourceKey<Level> dim) {
         return server.getServerDirectory()
                 .resolve(Skyview.ID)
-                .resolve(player.getStringUUID())
-                .resolve(dim.toString());
+                .resolve(dim.location().getPath());
     }
 
     public static ChunkScan loadChunkData(Path path) {
@@ -65,7 +75,12 @@ public class SkyviewFileUtils {
         CompoundTag nbt = new CompoundTag();
         nbt.putIntArray("height", ChunkScan.encodeHeight(data.height()));
         nbt.putLongArray("water", ChunkScan.encodeWater(data.isWater()));
+
         try {
+            Files.createDirectories(path.getParent());
+            if (!Files.exists(path)) {
+                Files.createFile(path);
+            }
             NbtIo.writeCompressed(nbt, path);
             Skyview.LOGGER.info("Saving data to %s".formatted(path.toString()));
         } catch (IOException e) {
