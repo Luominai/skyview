@@ -85,7 +85,7 @@ public class SkyviewFileUtils {
                 Files.createFile(path);
             }
             NbtIo.writeCompressed(nbt, path);
-            Skyview.LOGGER.info("Saving data to %s".formatted(path.toString()));
+//            Skyview.LOGGER.info("Saving data to %s".formatted(path.toString()));
         } catch (IOException e) {
             Skyview.LOGGER.error("Error writing %s".formatted(path.toString()));
         }

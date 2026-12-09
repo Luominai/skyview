@@ -118,7 +118,7 @@ public class SkyviewClient implements ClientModInitializer {
             ResourceLocation texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), 32);
             // store the texture
             map.textures().put(pos, texture);
-            Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
+//            Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
         });
     }
 

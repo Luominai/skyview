@@ -81,6 +81,17 @@ public class ChunkScanner {
     // https://minecraft.wiki/w/Cave
     // MC wiki says noise caves are generated with the base terrain.
     // we could extend this code to mark noise caves
+    // We could replace calls to getInterpolatedState with calls to NoiseRouter.finalDensity().
+    // That would mean we don't have to evaluate a block state or run the aquifer and ore vein functions (though we already disable them)
+    // if the density is greater than 0, then the block is solid
+    // we could also reduce the search space. Currently we start from maxY, which is at y=320.
+    // this is far above the height of most terrain, which is like in the 60 - 100 range
+    // NoiseChunk.preliminarySurface gets the y-level a couple blocks beneath the surface at an (x,z)
+    // we could start the search at some amount above the preliminary surface, potentially skipping a ton of blocks
+    // the preliminary surface optimization might be mandatory if we hope to scan noise caves, cause that's gonna be expensive
+    // this is assuming preliminarySurface does cheaper computation than getInterpolatedState (which is probably true)
+    // cause preliminarySurface still iterates through the entire y range
+    // no actually, preliminarySurface is stepping by cell height, making it much cheaper anyways
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
