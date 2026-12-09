@@ -118,10 +118,8 @@ public class MapScreen extends Screen {
                 );
             }
             else {
-                CompletableFuture.supplyAsync(() -> {
-                    SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), 32);
-                    return null;
-                });
+                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), 32);
+                map.textures().put(pos, textureId);
             }
         });
         guiGraphics.pose().popPose();
