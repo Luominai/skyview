@@ -93,7 +93,7 @@ public class ChunkScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16]);
+        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 

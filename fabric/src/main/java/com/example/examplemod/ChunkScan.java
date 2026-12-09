@@ -19,7 +19,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.BitSet;
 
-public record ChunkScan(int[][] height, boolean[][] isWater) {
+public record ChunkScan(int[][] height, boolean[][] isWater, int minY, int maxY) {
     public static int[] encodeHeight(int[][] height) {
         int[] data = new int[256];
         for (int x = 0; x < 16; x++) {

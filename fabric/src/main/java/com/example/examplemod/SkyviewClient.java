@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -109,14 +110,12 @@ public class SkyviewClient implements ClientModInitializer {
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
-            int minY = context.client().level.getMinBuildHeight();
-            int maxY = context.client().level.getMaxBuildHeight();
             ChunkPos pos = new ChunkPos(payload.chunkX(), payload.chunkZ());
             MapStorage map = SkyviewClient.getMap(payload.dim());
             // store the data client-side
-            map.data().put(pos, new ChunkScan(payload.height(), payload.isWater()));
+            map.data().put(pos, new ChunkScan(payload.height(), payload.isWater(), payload.minY(), payload.maxY()));
             // bake a texture based on the data
-            ResourceLocation texture = bake(payload.height(), payload.isWater(), minY, maxY, 32);
+            ResourceLocation texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), 32);
             // store the texture
             map.textures().put(pos, texture);
             Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));

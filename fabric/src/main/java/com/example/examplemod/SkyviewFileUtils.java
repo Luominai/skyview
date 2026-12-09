@@ -63,7 +63,9 @@ public class SkyviewFileUtils {
             CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
             return new ChunkScan(
                     ChunkScan.decodeHeight(nbt.getIntArray("height")),
-                    ChunkScan.decodeWater(nbt.getLongArray("water"))
+                    ChunkScan.decodeWater(nbt.getLongArray("water")),
+                    nbt.getInt("minY"),
+                    nbt.getInt("maxY")
             );
         } catch (IOException | ReportedNbtException e) {
             Skyview.LOGGER.error("Error loading %s".formatted(path));
@@ -75,7 +77,8 @@ public class SkyviewFileUtils {
         CompoundTag nbt = new CompoundTag();
         nbt.putIntArray("height", ChunkScan.encodeHeight(data.height()));
         nbt.putLongArray("water", ChunkScan.encodeWater(data.isWater()));
-
+        nbt.putInt("minY", data.minY());
+        nbt.putInt("maxY", data.maxY());
         try {
             Files.createDirectories(path.getParent());
             if (!Files.exists(path)) {

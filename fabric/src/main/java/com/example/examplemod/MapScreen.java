@@ -4,6 +4,7 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +12,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
 import java.util.HashMap;
+import java.util.concurrent.CompletableFuture;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
@@ -104,15 +106,23 @@ public class MapScreen extends Screen {
         // center the map on the player pos. The player's pos is affected by scaling
         guiGraphics.pose().translate(-playerX, -playerZ, 0);
         // draw textures
-        map.textures().forEach((ChunkPos pos, ResourceLocation textureId) -> {
-            guiGraphics.blit(
-                    textureId,
+        map.data().forEach((ChunkPos pos, ChunkScan data) -> {
+            if (map.textures().containsKey(pos)) {
+                guiGraphics.blit(
+                    map.textures().get(pos),
                     pos.getMinBlockX(), pos.getMinBlockZ(),
                     16, 16,
                     0, 0,
                     16, 16,
                     16,16
-            );
+                );
+            }
+            else {
+                CompletableFuture.supplyAsync(() -> {
+                    SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), 32);
+                    return null;
+                });
+            }
         });
         guiGraphics.pose().popPose();
     }
