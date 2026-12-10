@@ -1,18 +1,16 @@
 package com.example.examplemod;
 
+import com.example.examplemod.storage.ChunkScan;
+import com.example.examplemod.storage.MapStorage;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-
-import java.util.HashMap;
-import java.util.concurrent.CompletableFuture;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
@@ -84,10 +82,9 @@ public class MapScreen extends Screen {
     public void drawCoordinates(GuiGraphics guiGraphics, int mouseX, int mouseY) {
         int worldX = (int) screenXToWorldX(mouseX);
         int worldZ = (int) screenZToWorldZ(mouseY);
-        ChunkPos pos = new ChunkPos(worldX / 16, worldZ / 16);
         int height = 0;
-        if (map.data().containsKey(pos)) {
-            height = map.data().get(pos).height()[Math.floorMod(worldX, 16)][Math.floorMod(worldZ, 16)];
+        if (map.containsPos(worldX, worldZ)) {
+            height = map.height(worldX, worldZ);
         }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
@@ -106,23 +103,40 @@ public class MapScreen extends Screen {
         guiGraphics.pose().scale(scale, scale, 0);
         // center the map on the player pos. The player's pos is affected by scaling
         guiGraphics.pose().translate(-playerX, -playerZ, 0);
-        // draw textures
-        map.data().forEach((ChunkPos pos, ChunkScan data) -> {
-            if (map.textures().containsKey(pos)) {
+        // draw texture
+        map.regions.forEach(((pos, region) -> {
+            if (region.texture != null) {
                 guiGraphics.blit(
-                    map.textures().get(pos),
-                    pos.getMinBlockX(), pos.getMinBlockZ(),
-                    16, 16,
-                    0, 0,
-                    16, 16,
-                    16,16
+                        region.texture,
+                        pos.getMinBlockX(), pos.getMinBlockZ(),
+                        512, 512,
+                        0, 0,
+                        512, 512,
+                        512,512
                 );
             }
             else {
                 ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), SkyviewClient.NUM_COLORS);
-                map.textures().put(pos, textureId);
+                region.texture = textureId;
             }
-        });
+        }));
+
+//        map.data().forEach((ChunkPos pos, ChunkScan data) -> {
+//            if (map.textures().containsKey(pos)) {
+//                guiGraphics.blit(
+//                    map.textures().get(pos),
+//                    pos.getMinBlockX(), pos.getMinBlockZ(),
+//                    16, 16,
+//                    0, 0,
+//                    16, 16,
+//                    16,16
+//                );
+//            }
+//            else {
+//                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), SkyviewClient.NUM_COLORS);
+//                map.textures().put(pos, textureId);
+//            }
+//        });
         guiGraphics.pose().popPose();
     }
 

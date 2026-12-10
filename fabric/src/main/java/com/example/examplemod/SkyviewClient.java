@@ -1,34 +1,26 @@
 package com.example.examplemod;
 
+import com.example.examplemod.storage.ChunkScan;
+import com.example.examplemod.storage.MapStorage;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.ReportedNbtException;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.storage.LevelResource;
 import org.lwjgl.glfw.GLFW;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -54,7 +46,7 @@ public class SkyviewClient implements ClientModInitializer {
             ChunkPos pos = chunk.getPos();
             MapStorage map = SkyviewClient.getMap(world.dimension());
             // ask the server for info only if we don't already have it client side
-            if (!map.data().containsKey(pos)) {
+            if (!map.containsKey(pos)) {
                 ClientPlayNetworking.send(new ChunkScanC2SPacket(pos.x, pos.z, chunk.getLevel().dimension()));
             }
         });
@@ -126,7 +118,7 @@ public class SkyviewClient implements ClientModInitializer {
     public static MapStorage getMap(ResourceKey<Level> dim) {
         return SkyviewClient.MAPS.computeIfAbsent(
                 dim,
-                k -> new MapStorage(new HashMap<>(), new HashMap<>())
+                k -> new MapStorage()
         );
     }
 

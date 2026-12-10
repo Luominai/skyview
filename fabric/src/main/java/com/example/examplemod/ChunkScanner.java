@@ -1,14 +1,12 @@
 package com.example.examplemod;
 
 import com.example.examplemod.mixin.NoiseChunkAccessor;
-import com.google.common.base.Predicate;
+import com.example.examplemod.storage.ChunkScan;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
 import net.minecraft.core.QuartPos;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;

@@ -1,25 +1,8 @@
-package com.example.examplemod;
+package com.example.examplemod.storage;
 
-import com.mojang.authlib.minecraft.client.MinecraftClient;
-import net.minecraft.Util;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.server.IntegratedServer;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.ReportedNbtException;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.storage.LevelResource;
-
-import java.awt.*;
-import java.io.File;
-import java.io.IOException;
-import java.nio.file.Path;
 import java.util.BitSet;
 
-public record ChunkScan(int[][] height, boolean[][] isWater, int minY, int maxY) {
+public record ChunkScan(int[] height, boolean[] isWater, int minY, int maxY) {
     public static int[] encodeHeight(int[][] height) {
         int[] data = new int[256];
         for (int x = 0; x < 16; x++) {
