@@ -91,6 +91,7 @@ public class MapScreen extends Screen {
         }
         guiGraphics.pose().pushPose();
         guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s %s".formatted(worldX, height, worldZ), width / 2, 0, 0xFFFFFFFF);
+        guiGraphics.drawCenteredString(Minecraft.getInstance().font, "%s %s".formatted(worldX >> 4, worldZ >> 4), width / 2, 16, 0xFFFFFFFF);
         guiGraphics.pose().popPose();
     }
 

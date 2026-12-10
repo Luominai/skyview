@@ -38,7 +38,7 @@ public class ChunkScanner {
         // we're just stopping at the surface, so we're evaluating the aquifer function more often than the ore vein function
         // what if we used different presets for different parts of the chunk to speed things up
         boolean disableMobGen = true;
-        boolean aquifersEnabled = false;
+        boolean aquifersEnabled = true;
         boolean oreVeinsEnabled = false;
         this.generatorSettings = new NoiseGeneratorSettings(
                 this.noiseSettings,
@@ -82,9 +82,9 @@ public class ChunkScanner {
     }
 
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
-//        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
+        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
 //        return scanChunkNoise(chunkX, chunkZ);
-        return scanChunkPreliminary(chunkX, chunkZ);
+//        return scanChunkPreliminary(chunkX, chunkZ);
     }
 
     public ChunkScan scanWithPreliminaryHeuristic(int chunkX, int chunkZ) {
@@ -116,10 +116,12 @@ public class ChunkScanner {
 
                 // calculate the preliminary height at this cell and use that estimate to start cellIndexY at a lower number
                 // we add 8 because the prelim height is usually 8 below the actual surface
-                // we actually need a bigger number as a buffer
+                // even if 8 isn't enough, there is logic to iterate upwards instead of downwards
+                // so in practice 32 seems to work really well. idk why
+                int cellStartX = chunkPos.getMinBlockX() + (cellIndexX << 2);
+                int cellStartZ = chunkPos.getMinBlockZ() + (cellIndexZ << 2);
                 int prelim = noiseChunk.preliminarySurfaceLevel(
-                        chunkPos.getMinBlockX() + (cellCountX << 2),
-                        chunkPos.getMinBlockX() + (cellCountZ << 2)
+                        cellStartX, cellStartZ
                 ) + 32;
 
                 // convert the height to a preliminary cellIndexY
@@ -139,12 +141,18 @@ public class ChunkScanner {
                 int blockYAdjustment = 0;
                 IntPredicate shouldContinue = (i) -> i >= 0;
 
-                // if it is stone, we should iterate up instead looking for air
-                if (sample == STONE) {
+                // if it is stone (null defaults to stone), we should iterate up instead looking for air
+                if (sample == STONE || sample == null) {
                     cellIterationDirection = 1;
                     skipOver = STONE;
                     blockYAdjustment = -1;
                     shouldContinue = (i) -> i < minCellY + cellCountY;
+                }
+
+                // if it is water, we are either in an aquifer, or a river/ocean
+                // we can start our cell at the higher of prelim and sea level, which should catch if we're under a river / ocean
+                if (sample == WATER) {
+                    prelimIndexY = Math.max(62 / cellHeight - minCellY, prelimIndexY);
                 }
 
                 outsideCellLoop:
