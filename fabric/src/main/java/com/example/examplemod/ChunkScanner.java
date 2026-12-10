@@ -16,6 +16,7 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
+import java.util.Arrays;
 import java.util.function.IntPredicate;
 
 public class ChunkScanner {
@@ -87,6 +88,12 @@ public class ChunkScanner {
 //        return scanChunkPreliminary(chunkX, chunkZ);
     }
 
+    // general case: prelim + buffer is above the actual surface -> simply iterate down
+    // edge case 1: prelim + buffer is at air below the actual surface -> Can't really do much here other than increase the buffer
+    // edge case 2: prelim + buffer is at stone below actual surface -> iterate up till you reach air
+    // edge case 3: prelim + buffer is at stone below water -> iterate up until you reach air, but mark the position as water
+    // edge case 4: prelim + buffer is at water below ocean -> height is equal to sea level. mark as water
+    // edge case 5: prelim + buffer is at water in an underground aquifer -> like case 1, we can't do much if the actual surface is above us
     public ChunkScan scanWithPreliminaryHeuristic(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
@@ -123,6 +130,7 @@ public class ChunkScanner {
                 int prelim = noiseChunk.preliminarySurfaceLevel(
                         cellStartX, cellStartZ
                 ) + 32;
+                prelim = Math.min(prelim, noiseSettings.minY() + noiseSettings.height());
 
                 // convert the height to a preliminary cellIndexY
                 int prelimIndexY = prelim / cellHeight - minCellY;
@@ -137,14 +145,15 @@ public class ChunkScanner {
                 // variables controlling iterating through the cell
                 // if it is air, we can keep going down looking for stone
                 int cellIterationDirection = -1; // -1 means we iterate down. 1 means we iterate up
-                BlockState skipOver = AIR;
+                BlockState[] skipOver = {AIR};
                 int blockYAdjustment = 0;
                 IntPredicate shouldContinue = (i) -> i >= 0;
 
                 // if it is stone (null defaults to stone), we should iterate up instead looking for air
+                // one issue is that if we find air, and it's above water, we won't know that the surface is water
                 if (sample == STONE || sample == null) {
                     cellIterationDirection = 1;
-                    skipOver = STONE;
+                    skipOver = new BlockState[]{STONE, WATER};
                     blockYAdjustment = -1;
                     shouldContinue = (i) -> i < minCellY + cellCountY;
                 }
@@ -183,6 +192,8 @@ public class ChunkScanner {
                                 cellContinue = (i) -> i < cellHeight;
                             }
 
+                            boolean isSubmerged = false;
+
                             outsideColLoop:
                             for (int cellY = startCellY; cellContinue.test(cellY); cellY+=cellIterationDirection) {
                                 int blockY = (minCellY + cellIndexY) * cellHeight + cellY;
@@ -194,12 +205,17 @@ public class ChunkScanner {
                                     blockState = this.generatorSettings.defaultBlock();
                                 }
 
-                                if (blockState != skipOver) {
+                                if (cellIterationDirection == 1 && blockState == WATER) {
+                                    isSubmerged = true;
+                                }
+
+                                BlockState finalBlockState = blockState;
+                                if (!Arrays.stream(skipOver).anyMatch((b) -> b == finalBlockState)) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY + blockYAdjustment;
 
-                                    if (blockState == WATER) {
+                                    if (blockState == WATER || isSubmerged) {
                                         data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     }
 

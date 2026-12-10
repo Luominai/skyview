@@ -41,6 +41,7 @@ public class SkyviewClient implements ClientModInitializer {
     public static final KeyMapping OPEN_MAP = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.skyview.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, "category.skyview"));
     public static final HashMap<ResourceKey<Level>, MapStorage> MAPS = new HashMap<>();
     public static Path saveFolder = null;
+    public static int NUM_COLORS = 16;
 
     @Override
     public void onInitializeClient() {
@@ -115,7 +116,7 @@ public class SkyviewClient implements ClientModInitializer {
             // store the data client-side
             map.data().put(pos, new ChunkScan(payload.height(), payload.isWater(), payload.minY(), payload.maxY()));
             // bake a texture based on the data
-            ResourceLocation texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), 32);
+            ResourceLocation texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), NUM_COLORS);
             // store the texture
             map.textures().put(pos, texture);
 //            Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
@@ -166,7 +167,10 @@ public class SkyviewClient implements ClientModInitializer {
         int blocksPerBand = ((maxY - minY) / numColors);
         int band = (height - minY) / blocksPerBand;
         int value = (255 / numColors) * band;
-        int waterValue = isWater ? value + 2 * band : value;
-        return FastColor.ARGB32.color(255, waterValue, value, value);
+        if (isWater) {
+//            int waterValue = isWater ? value + 2 * band : value;
+            return FastColor.ARGB32.color(255, value, value/2, value/2);
+        }
+        return FastColor.ARGB32.color(255, value, value, value);
     }
 }

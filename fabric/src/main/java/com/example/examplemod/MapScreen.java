@@ -119,7 +119,7 @@ public class MapScreen extends Screen {
                 );
             }
             else {
-                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), 32);
+                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), SkyviewClient.NUM_COLORS);
                 map.textures().put(pos, textureId);
             }
         });
