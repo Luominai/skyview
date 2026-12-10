@@ -15,4 +15,10 @@ public class MapRegion {
     public boolean containsKey(ChunkPos pos) {
         return chunks.containsKey(pos);
     }
+    public void put(ChunkPos pos, MapChunk chunk) {
+        chunks.put(pos, chunk);
+    }
+    public void put(ChunkPos pos, ChunkScan surface) {
+        chunks.computeIfAbsent(pos, key -> new MapChunk(surface));
+    }
 }

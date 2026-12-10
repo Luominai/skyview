@@ -4,6 +4,9 @@ import net.minecraft.world.level.ChunkPos;
 
 import java.nio.file.Path;
 
+/**
+ * This is a copy of ChunkPos for organizational reasons (I love overloads)
+ */
 public class RegionPos{
     public int x;
     public int z;
@@ -29,5 +32,19 @@ public class RegionPos{
     }
     public int getMaxBlockZ() {
         return (z + 31) << 9 - 1;
+    }
+    @Override
+    public int hashCode() { return (new ChunkPos(x, z)).hashCode();}
+    public String toString() {
+        return "[" + this.x + ", " + this.z + "]";
+    }
+
+    @Override
+    public boolean equals(Object object) {
+        if (this == object) {
+            return true;
+        } else {
+            return !(object instanceof RegionPos regionPos) ? false : this.x == regionPos.x && this.z == regionPos.z;
+        }
     }
 }

@@ -10,7 +10,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
-public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim, int[][] height, boolean[][] isWater, int minY, int maxY) implements CustomPacketPayload {
+public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim, int[] height, boolean[] isWater, int minY, int maxY) implements CustomPacketPayload {
     public static final ResourceLocation CHUNK_SCAN_S2C_PAYLOAD_ID = ResourceLocation.fromNamespaceAndPath(Skyview.ID, "chunk_scan_s2c");
     public static final CustomPacketPayload.Type<ChunkScanS2CPacket> ID = new CustomPacketPayload.Type<>(CHUNK_SCAN_S2C_PAYLOAD_ID);
 
@@ -28,7 +28,45 @@ public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim,
     // VAR_INT and VAR_LONG are stream codecs where the value is encoded to be as small as possible.
     // https://gist.github.com/Drullkus/1bca3f2d7f048b1fe03be97c28f87910 explains the xmap
 
+    public static final StreamCodec<ByteBuf, int[]> INT_ARR_STREAM_CODEC = new StreamCodec<>() {
+        @Override
+        public int[] decode(ByteBuf buf) {
+            int size = ByteBufCodecs.VAR_INT.decode(buf);
+            int[] arr = new int[size];
+            for (int i = 0; i < size; i++) {
+                arr[i] = ByteBufCodecs.VAR_INT.decode(buf);
+            }
+            return arr;
+        }
 
+        @Override
+        public void encode(ByteBuf buf, int[] arr) {
+            ByteBufCodecs.VAR_INT.encode(buf, arr.length);
+            for (int num : arr) {
+                ByteBufCodecs.VAR_INT.encode(buf, num);
+            }
+        }
+    };
+
+    public static final StreamCodec<ByteBuf, boolean[]> BOOL_ARR_STREAM_CODEC = new StreamCodec<>() {
+        @Override
+        public boolean[] decode(ByteBuf buf) {
+            int size = ByteBufCodecs.VAR_INT.decode(buf);
+            boolean[] arr = new boolean[size];
+            for (int i = 0; i < size; i++) {
+                arr[i] = ByteBufCodecs.BOOL.decode(buf);
+            }
+            return arr;
+        }
+
+        @Override
+        public void encode(ByteBuf buf, boolean[] arr) {
+            ByteBufCodecs.VAR_INT.encode(buf, arr.length);
+            for (boolean val : arr) {
+                ByteBufCodecs.BOOL.encode(buf, val);
+            }
+        }
+    };
 
     public static final StreamCodec<ByteBuf, int[][]> INT_GRID_STREAM_CODEC = new StreamCodec<ByteBuf, int[][]>() {
         @Override
@@ -80,8 +118,9 @@ public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim,
                 VarInt.write(buf, packet.chunkX);
                 VarInt.write(buf, packet.chunkZ);
                 ResourceKey.streamCodec(Registries.DIMENSION).encode(buf, packet.dim);
-                INT_GRID_STREAM_CODEC.encode(buf, packet.height);
-                BOOL_GRID_STREAM_CODEC.encode(buf, packet.isWater);
+                INT_ARR_STREAM_CODEC.encode(buf, packet.height);
+                BOOL_ARR_STREAM_CODEC.encode(buf, packet.isWater);
+
                 VarInt.write(buf, packet.minY);
                 VarInt.write(buf, packet.maxY);
             },
@@ -90,8 +129,8 @@ public record ChunkScanS2CPacket(int chunkX, int chunkZ, ResourceKey<Level> dim,
                         VarInt.read(buf),
                         VarInt.read(buf),
                         ResourceKey.streamCodec(Registries.DIMENSION).decode(buf),
-                        INT_GRID_STREAM_CODEC.decode(buf),
-                        BOOL_GRID_STREAM_CODEC.decode(buf),
+                        INT_ARR_STREAM_CODEC.decode(buf),
+                        BOOL_ARR_STREAM_CODEC.decode(buf),
                         VarInt.read(buf),
                         VarInt.read(buf)
                 );

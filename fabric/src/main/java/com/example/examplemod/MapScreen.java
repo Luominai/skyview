@@ -105,38 +105,44 @@ public class MapScreen extends Screen {
         guiGraphics.pose().translate(-playerX, -playerZ, 0);
         // draw texture
         map.regions.forEach(((pos, region) -> {
-            if (region.texture != null) {
-                guiGraphics.blit(
-                        region.texture,
-                        pos.getMinBlockX(), pos.getMinBlockZ(),
-                        512, 512,
-                        0, 0,
-                        512, 512,
-                        512,512
-                );
-            }
-            else {
-                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), SkyviewClient.NUM_COLORS);
-                region.texture = textureId;
-            }
-        }));
+            region.chunks.forEach((cPos, chunk) -> {
+                if (chunk.texture == null) {
+                    ResourceLocation textureId = SkyviewClient.bake(
+                            chunk.surface.height(),
+                            chunk.surface.isWater(),
+                            chunk.surface.minY(),
+                            chunk.surface.maxY(),
+                            SkyviewClient.NUM_COLORS
+                    );
+                    chunk.texture = textureId;
+                }
 
-//        map.data().forEach((ChunkPos pos, ChunkScan data) -> {
-//            if (map.textures().containsKey(pos)) {
+                guiGraphics.blit(
+                        chunk.texture,
+                        cPos.getMinBlockX(), cPos.getMinBlockZ(),
+                        16, 16,
+                        0, 0,
+                        16, 16,
+                        16, 16
+                );
+            });
+
+//            if (region.texture != null) {
 //                guiGraphics.blit(
-//                    map.textures().get(pos),
-//                    pos.getMinBlockX(), pos.getMinBlockZ(),
-//                    16, 16,
-//                    0, 0,
-//                    16, 16,
-//                    16,16
+//                        region.texture,
+//                        pos.getMinBlockX(), pos.getMinBlockZ(),
+//                        512, 512,
+//                        0, 0,
+//                        512, 512,
+//                        512,512
 //                );
 //            }
 //            else {
-//                ResourceLocation textureId = SkyviewClient.bake(data.height(), data.isWater(), data.minY(), data.maxY(), SkyviewClient.NUM_COLORS);
-//                map.textures().put(pos, textureId);
+//                ResourceLocation textureId = SkyviewClient.bake(region);
+//                region.texture = textureId;
 //            }
-//        });
+        }));
+
         guiGraphics.pose().popPose();
     }
 

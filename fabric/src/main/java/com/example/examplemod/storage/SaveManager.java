@@ -1,9 +1,15 @@
 package com.example.examplemod.storage;
 
-import com.example.examplemod.RegionScan;
 import com.example.examplemod.Skyview;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.nbt.*;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.LevelResource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,32 +20,67 @@ import java.util.HashMap;
 /**
  * r.{regionX}.{regionZ}.dat {
  *     "chunks": [
- *          "x": int
- *          "z": int
- *          "surface": {
- *              "height": int[]
- *              "water": long[]
- *              "minY": int
- *              "maxY": int
+ *          {
+ *              "x": int,
+ *              "z": int,
+ *              "surface": {
+ *                  "height": int[],
+ *                  "water": long[],
+ *                  "minY": int,
+ *                  "maxY": int
+ *              }
  *          }
  *     ]
  * }
  */
 
 public class SaveManager {
+    // for clients connected to a remote server
+    public static Path getFolder(ServerData server) {
+        return Minecraft.getInstance().gameDirectory.toPath()
+                .resolve(Skyview.ID)
+                .resolve(server.ip);
+    }
+    public static Path getFolder(ServerData server, ResourceKey<Level> dim) {
+        return Minecraft.getInstance().gameDirectory.toPath()
+                .resolve(Skyview.ID)
+                .resolve(server.ip)
+                .resolve(dim.location().getPath());
+    }
+
+    // for clients connected to an integrated server
+    public static Path getFolder(IntegratedServer server) {
+        return server.getWorldPath(LevelResource.ROOT)
+                .resolve("data")
+                .resolve(Skyview.ID);
+    }
+    public static Path getFolder(IntegratedServer server, ResourceKey<Level> dim) {
+        return server.getWorldPath(LevelResource.ROOT)
+                .resolve("data")
+                .resolve(Skyview.ID)
+                .resolve(dim.location().getPath());
+    }
+
+    // for dedicated servers
+    public static Path getFolder(MinecraftServer server, ResourceKey<Level> dim) {
+        return server.getServerDirectory()
+                .resolve(Skyview.ID)
+                .resolve(dim.location().getPath());
+    }
+
     public static void saveMap(MapStorage map, Path path) {
-        map.regions.forEach(((regionPos, mapRegion) -> {
-            CompoundTag nbt = encode(mapRegion);
+        try {
+            Files.createDirectories(path);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+        map.regions.forEach((rPos, region) -> {
             try {
-                Files.createDirectories(path.getParent());
-                if (!Files.exists(path)) {
-                    NbtIo.writeCompressed(nbt, path);
-                }
+                NbtIo.writeCompressed(encode(region), path.resolve("r.%s.%s.dat".formatted(rPos.x, rPos.z)));
+            } catch (IOException e) {
+                throw new RuntimeException(e);
             }
-            catch (IOException e) {
-                Skyview.LOGGER.error("Error writing %s".formatted(path.toString()));
-            }
-        }));
+        });
     }
     public static MapStorage loadMap(Path path) {
         MapStorage map = new MapStorage();
@@ -95,7 +136,7 @@ public class SaveManager {
 
     public static CompoundTag encode(MapChunk chunk) {
         CompoundTag nbt = new CompoundTag();
-        nbt.put("surface", encode(chunk.surface()));
+        nbt.put("surface", encode(chunk.surface));
         return nbt;
     }
     public static MapChunk decodeChunk(CompoundTag nbt) {
@@ -127,27 +168,4 @@ public class SaveManager {
         });
         return region;
     }
-
-//    public static CompoundTag encode(MapStorage map) {
-//        CompoundTag nbt = new CompoundTag();
-//        ListTag regions = new ListTag();
-//        map.regions.forEach(((pos, region) -> {
-//            CompoundTag tag = encode(region);
-//            tag.putInt("x", pos.x);
-//            tag.putInt("z", pos.z);
-//            regions.add(tag);
-//        }));
-//        nbt.put("regions", regions);
-//        return nbt;
-//    }
-//    public static MapStorage decodeMap(CompoundTag nbt) {
-//        MapStorage map = new MapStorage();
-//        ListTag regions = nbt.getList("regions", Tag.TAG_COMPOUND);
-//        regions.forEach((tag) -> {
-//            CompoundTag cTag = (CompoundTag) tag;
-//            RegionPos pos = new RegionPos(cTag.getInt("x"), cTag.getInt("z"));
-//            MapRegion region = decodeRegion(cTag);
-//        });
-//        return map;
-//    }
 }

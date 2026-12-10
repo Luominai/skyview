@@ -104,7 +104,7 @@ public class ChunkScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+        ChunkScan data = new ChunkScan(new int[256], new boolean[256], level.getMinBuildHeight(), level.getMaxBuildHeight());
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
@@ -211,10 +211,10 @@ public class ChunkScanner {
                                 if (!Arrays.stream(skipOver).anyMatch((b) -> b == finalBlockState)) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
-                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY + blockYAdjustment;
+                                    data.setHeight(blockX - minBlockX, blockZ - minBlockZ, blockY + blockYAdjustment);
 
                                     if (blockState == WATER || isSubmerged) {
-                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                        data.setWater(blockX - minBlockX, blockZ - minBlockZ, true);
                                     }
 
                                     // if this was the last [x, z] we needed, stop the cell loop
@@ -246,11 +246,11 @@ public class ChunkScanner {
         NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
-        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+        ChunkScan data = new ChunkScan(new int[256], new boolean[256], level.getMinBuildHeight(), level.getMaxBuildHeight());
 
         for (int i = 0; i < 16; i++) {
             for (int j = 0; j < 16; j++) {
-                data.height()[i][j] = noiseChunk.preliminarySurfaceLevel(i + minBlockX, j + minBlockZ);
+                data.setHeight(i, j, noiseChunk.preliminarySurfaceLevel(i + minBlockX, j + minBlockZ));
             }
         }
         return data;
@@ -284,7 +284,7 @@ public class ChunkScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
-        ChunkScan data = new ChunkScan(new int[16][16], new boolean[16][16], level.getMinBuildHeight(), level.getMaxBuildHeight());
+        ChunkScan data = new ChunkScan(new int[256], new boolean[256], level.getMinBuildHeight(), level.getMaxBuildHeight());
         boolean[][] seen = new boolean[16][16]; // values defaults to false
         noiseChunk.initializeForFirstCellX();
 
@@ -333,10 +333,10 @@ public class ChunkScanner {
                                 if (blockState != AIR) {
                                     heightsDiscovered += 1;
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
-                                    data.height()[blockX - minBlockX][blockZ - minBlockZ] = blockY;
+                                    data.setHeight(blockX - minBlockX, blockZ - minBlockZ, blockY);
 
                                     if (blockState == WATER) {
-                                        data.isWater()[blockX - minBlockX][blockZ - minBlockZ] = true;
+                                        data.setWater(blockX - minBlockX, blockZ - minBlockZ, true);
                                     }
 
                                     // if this was the last [x, z] we needed, stop the cell loop

@@ -1,6 +1,7 @@
 package com.example.examplemod;
 
 import com.example.examplemod.storage.ChunkScan;
+import com.example.examplemod.storage.SaveManager;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.fabricmc.api.ModInitializer;
@@ -61,13 +62,13 @@ public class Skyview implements ModInitializer {
 
                 // save the data to disk if this is a dedicated server
                 if (server.isDedicatedServer()) {
-                    Path folder = SkyviewFileUtils.getFolder(server, payload.dim());
+                    Path folder = SaveManager.getFolder(server, payload.dim());
                     try {
                         Files.createDirectories(folder);
                     } catch (IOException e) {
                         throw new RuntimeException(e);
                     }
-                    SkyviewFileUtils.saveChunkData(data, folder);
+//                    SkyviewFileUtils.saveChunkData(data, folder);
                 }
 
                 // reply to the client

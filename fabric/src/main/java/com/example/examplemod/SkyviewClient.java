@@ -1,7 +1,6 @@
 package com.example.examplemod;
 
-import com.example.examplemod.storage.ChunkScan;
-import com.example.examplemod.storage.MapStorage;
+import com.example.examplemod.storage.*;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.fabricmc.api.ClientModInitializer;
@@ -54,8 +53,8 @@ public class SkyviewClient implements ClientModInitializer {
             // connect to integrated vs dedicated server
             // this gets a folder containing subfolders for each dimension
             Path folder = client.isLocalServer() ?
-                    SkyviewFileUtils.getFolder(client.getSingleplayerServer()) :
-                    SkyviewFileUtils.getFolder(client.getCurrentServer());
+                    SaveManager.getFolder(client.getSingleplayerServer()) :
+                    SaveManager.getFolder(client.getCurrentServer());
             // save this folder so we can reference it on disconnect
             SkyviewClient.saveFolder = folder;
             try {
@@ -67,16 +66,8 @@ public class SkyviewClient implements ClientModInitializer {
                     ResourceKey<Level> dim = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(subfolderName));
 
                     // iterate over the .dat files inside
-                    MapStorage map = SkyviewClient.getMap(dim);
-                    for (Path file : Files.list(folder.resolve(subfolderName)).toList()) {
-                        ChunkPos pos = SkyviewFileUtils.posFromPath(file);
-                        ChunkScan data = SkyviewFileUtils.loadChunkData(file);
-
-                        // if we load the data successfully, add it to the dimension map
-                        if (data != null) {
-                            map.data().put(pos, data);
-                        }
-                    }
+                    MapStorage map = SaveManager.loadMap(dimSubfolder);
+                    MAPS.put(dim, map);
                 }
             } catch (IOException e) {
                 throw new RuntimeException(e);
@@ -86,31 +77,27 @@ public class SkyviewClient implements ClientModInitializer {
             // save chunk data to disk
             SkyviewClient.MAPS.forEach((dim, map) -> {
                 Path dimSubfolder = saveFolder.resolve(dim.location().getPath());
-                map.data().forEach((pos, data) -> {
-                    // check if a file with this data already exists. The nature of this data is that it doesn't need to be modified once loaded
-                    Path filename = dimSubfolder.resolve("c.%s.%s.dat".formatted(pos.x, pos.z));
-                    if (!Files.exists(filename)) {
-                        SkyviewFileUtils.saveChunkData(data, filename);
-                    }
-                });
+                SaveManager.saveMap(map, dimSubfolder);
                 // clear map data so it doesn't carry over between worlds
                 // note: we don't clear SkyviewClient.MAPS. This means there are still entries in the map for each dimension
                 // but the MapStorage objects in those classes have empty data and texture hashmaps
                 // keeping those empty entries means we don't need to allocate new Hashmaps when switching worlds
-                map.data().clear();
-                map.textures().clear();
+                map.regions.clear();
                 Skyview.LOGGER.info("Saved chunks successfully for %s".formatted(dim.location().getPath()));
             });
         });
         ClientPlayNetworking.registerGlobalReceiver(ChunkScanS2CPacket.ID, (payload, context) -> {
             ChunkPos pos = new ChunkPos(payload.chunkX(), payload.chunkZ());
             MapStorage map = SkyviewClient.getMap(payload.dim());
+            ChunkScan surface = new ChunkScan(payload.height(), payload.isWater(), payload.minY(), payload.maxY());
+
+            MapChunk chunk = new MapChunk(surface);
+            // bake and store a texture based on the data
+            chunk.texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), SkyviewClient.NUM_COLORS);
+
             // store the data client-side
-            map.data().put(pos, new ChunkScan(payload.height(), payload.isWater(), payload.minY(), payload.maxY()));
-            // bake a texture based on the data
-            ResourceLocation texture = bake(payload.height(), payload.isWater(), payload.minY(), payload.maxY(), NUM_COLORS);
-            // store the texture
-            map.textures().put(pos, texture);
+            map.put(pos, chunk);
+            chunk.isDirty = true;
 //            Skyview.LOGGER.info("baked chunk at %s".formatted(pos.toString()));
         });
     }
@@ -122,14 +109,39 @@ public class SkyviewClient implements ClientModInitializer {
         );
     }
 
-    public static ResourceLocation bake(int[][] heightData, boolean[][] waterData, int minY, int maxY, int numColors) {
+    public static ResourceLocation bake(MapRegion region) {
+        DynamicTexture chunkTexture = region.texture == null ?
+                new DynamicTexture(512, 512, true) :
+                (DynamicTexture) Minecraft.getInstance().getTextureManager().getTexture(region.texture);
+        NativeImage pixels = chunkTexture.getPixels();
+        region.chunks.forEach(((pos, chunk) -> {
+            // check if the chunk has already been drawn to avoid duplicate work
+            if (chunk.isDrawn) {
+                return;
+            }
+
+            for (int x = 0; x < 16; x++) {
+                for (int z = 0; z < 16; z++) {
+                    int pixelX = (pos.getRegionLocalX() << 4) + x;
+                    int pixelZ = (pos.getRegionLocalZ() << 4) + z;
+                    int color = getColorFromHeight(chunk.height(x, z), chunk.isWater(x, z), chunk.surface.minY(), chunk.surface.maxY(), SkyviewClient.NUM_COLORS);
+                    pixels.setPixelRGBA(pixelX, pixelZ, color);
+                }
+            }
+            chunk.isDrawn = true;
+        }));
+        chunkTexture.upload();
+        return Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
+    }
+
+    public static ResourceLocation bake(int[] heightData, boolean[] waterData, int minY, int maxY, int numColors) {
         DynamicTexture chunkTexture = new DynamicTexture(16, 16, true);
         NativeImage pixels = chunkTexture.getPixels();
         int prevColor = 0;
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
-                int height = heightData[x][z];
-                boolean isWater = waterData[x][z];
+                int height = heightData[(x << 4) + z];
+                boolean isWater = waterData[(x << 4) + z];
                 assert chunkTexture.getPixels() != null;
                 int color = getColorFromHeight(height, isWater, minY, maxY, numColors);
                 assert pixels != null;

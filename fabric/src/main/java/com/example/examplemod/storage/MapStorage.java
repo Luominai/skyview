@@ -1,5 +1,6 @@
 package com.example.examplemod.storage;
 
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 
 import java.util.HashMap;
@@ -10,12 +11,14 @@ import java.util.HashMap;
 public class MapStorage {
     public HashMap<RegionPos, MapRegion> regions = new HashMap<>();
 
-    public MapRegion get(RegionPos pos) {
-        return regions.get(pos);
-    }
+    public MapRegion get(RegionPos pos) { return regions.get(pos); }
     public MapChunk get(ChunkPos pos) {
         return regions.get(RegionPos.of(pos)).get(pos);
     }
+//    public MapRegion computeIfAbsent(RegionPos pos) {  return regions.computeIfAbsent(pos, key -> new MapRegion()); }
+//    public MapChunk computeIfAbsent(ChunkPos pos) {
+//        return computeIfAbsent(RegionPos.of(pos)).chunks.computeIfAbsent(pos, key -> new MapChunk());
+//    }
     public boolean containsKey(RegionPos pos) {
         return regions.containsKey(pos);
     }
@@ -30,5 +33,20 @@ public class MapStorage {
     public int height(int worldX, int worldZ) {
         ChunkPos pos = new ChunkPos(worldX, worldZ);
         return get(pos).height(Math.floorMod(worldX, 16), Math.floorMod(worldZ, 16));
+    }
+    public void put(ChunkPos pos, MapChunk chunk) {
+        regions.computeIfAbsent(RegionPos.of(pos), key -> new MapRegion())
+                .put(pos, chunk);
+    }
+    public void put(ChunkPos pos, ChunkScan surface) {
+        regions.computeIfAbsent(RegionPos.of(pos), key -> new MapRegion())
+                .put(pos, surface);
+    }
+    public void put(RegionPos pos, ResourceLocation texture) {
+        regions.computeIfAbsent(pos, key -> {
+            MapRegion region = new MapRegion();
+            region.texture = texture;
+            return region;
+        });
     }
 };
