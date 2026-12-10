@@ -87,8 +87,8 @@ public class SaveManager {
         try {
             Files.list(path).forEach(file -> {
                 try {
-                    CompoundTag nbt = NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap());
-                    RegionPos pos = RegionPos.from(path);
+                    CompoundTag nbt = NbtIo.readCompressed(file, NbtAccounter.unlimitedHeap());
+                    RegionPos pos = RegionPos.from(file);
                     MapRegion region = decodeRegion(nbt);
                     map.regions.put(pos, region);
                 } catch (IOException e) {
