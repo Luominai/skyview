@@ -1,6 +1,5 @@
 package com.example.examplemod;
 
-import com.example.examplemod.storage.ChunkScan;
 import com.example.examplemod.storage.MapStorage;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
@@ -9,8 +8,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import org.lwjgl.glfw.GLFW;
 
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
@@ -22,6 +21,12 @@ public class MapScreen extends Screen {
     float[] scales = {
             0.1074f, 0.1342f, 0.1678f, 0.2097f, 0.2621f, 0.32768f, 0.4096f, 0.512f, 0.64f, 0.8f, 1f, 1.25f, 2.25f, 3.35f, 5.0625f
     };
+    boolean editingLandmark = false;
+    double snapshotMouseX = 0;
+    double snapshotMouseZ = 0;
+    double snapshotDrawOffsetX = 0;
+    double snapshotDrawOffsetZ = 0;
+
     ResourceKey<Level> dim = Minecraft.getInstance().player.clientLevel.dimension();
     MapStorage map = SkyviewClient.getMap(dim);
 
@@ -32,10 +37,29 @@ public class MapScreen extends Screen {
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         super.render(guiGraphics, mouseX, mouseY, partialTick);
-
         drawMap(guiGraphics);
+        if (editingLandmark) {
+            drawLandmarkEdit(guiGraphics);
+        }
         drawPlayer(guiGraphics);
         drawCoordinates(guiGraphics, mouseX, mouseY);
+    }
+
+    public void drawLandmarkEdit(GuiGraphics guiGraphics) {
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(width / 2, height / 2, 0);
+        guiGraphics.pose().translate(-2.5, -3.5, 0);
+        guiGraphics.pose().translate(snapshotMouseX - width/2, snapshotMouseZ - height/2, 0);
+        guiGraphics.pose().translate(snapshotDrawOffsetX - drawOffsetX, snapshotDrawOffsetZ - drawOffsetZ, 0);
+        // copied these numbers from Hoofprint
+        guiGraphics.blit(ResourceLocation.parse(
+                        "textures/map/decorations/player.png"),
+                0, 0,
+                5, 7, 2,
+                0, 5, 7,
+                8, 8
+        );
+        guiGraphics.pose().popPose();
     }
 
     public double screenXToWorldX(double screenX) {
@@ -126,21 +150,6 @@ public class MapScreen extends Screen {
                         16, 16
                 );
             });
-
-//            if (region.texture != null) {
-//                guiGraphics.blit(
-//                        region.texture,
-//                        pos.getMinBlockX(), pos.getMinBlockZ(),
-//                        512, 512,
-//                        0, 0,
-//                        512, 512,
-//                        512,512
-//                );
-//            }
-//            else {
-//                ResourceLocation textureId = SkyviewClient.bake(region);
-//                region.texture = textureId;
-//            }
         }));
 
         guiGraphics.pose().popPose();
@@ -198,5 +207,18 @@ public class MapScreen extends Screen {
         drawOffsetX += (screenX - mouseX);
         drawOffsetZ += (screenZ - mouseY);
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+//        return super.mouseClicked(mouseX, mouseY, button);
+        if (button == GLFW.GLFW_MOUSE_BUTTON_2) {
+            editingLandmark = true;
+            snapshotMouseX = mouseX;
+            snapshotMouseZ = mouseY;
+            snapshotDrawOffsetX = drawOffsetX;
+            snapshotDrawOffsetZ = drawOffsetZ;
+        }
+        return true;
     }
 }

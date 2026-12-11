@@ -27,11 +27,11 @@ public class MapStorage {
         return containsKey(regionPos) && get(regionPos).containsKey(pos);
     }
     public boolean containsPos(int worldX, int worldZ) {
-        ChunkPos pos = new ChunkPos(worldX, worldZ);
+        ChunkPos pos = new ChunkPos(worldX >> 4, worldZ >> 4);
         return containsKey(pos);
     }
     public int height(int worldX, int worldZ) {
-        ChunkPos pos = new ChunkPos(worldX, worldZ);
+        ChunkPos pos = new ChunkPos(worldX >> 4, worldZ >> 4);
         return get(pos).height(Math.floorMod(worldX, 16), Math.floorMod(worldZ, 16));
     }
     public void put(ChunkPos pos, MapChunk chunk) {

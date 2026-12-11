@@ -147,14 +147,27 @@ public class SkyviewClient implements ClientModInitializer {
                 assert pixels != null;
                 if (z > 0) {
                     if (prevColor != color) {
-                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                        if (isWater && waterData[(x << 4) + z - 1]) {
+                            pixels.setPixelRGBA(x, z, 0xFF444444);
+                        }
+                        else {
+                            pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                        }
                         prevColor = color;
                         continue;
                     }
                 }
                 if (x > 0) {
-                    if (color != pixels.getPixelRGBA(x - 1, z) && pixels.getPixelRGBA(x - 1, z) != 0xFFDDDDDD) {
-                        pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                    if (color != pixels.getPixelRGBA(x - 1, z) &&
+                            pixels.getPixelRGBA(x - 1, z) != 0xFFDDDDDD &&
+                            pixels.getPixelRGBA(x - 1, z) != 0xFF444444
+                    ) {
+                        if (isWater && waterData[((x - 1) << 4) + z]) {
+                            pixels.setPixelRGBA(x, z, 0xFF444444);
+                        }
+                        else {
+                            pixels.setPixelRGBA(x, z, 0xFFDDDDDD);
+                        }
                         prevColor = color;
                         continue;
                     }
