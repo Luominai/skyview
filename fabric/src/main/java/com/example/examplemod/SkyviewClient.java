@@ -38,7 +38,7 @@ public class SkyviewClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register((mc) -> {
             while (OPEN_MAP.consumeClick()) {
-                mc.setScreen(new MapScreen2());
+                mc.setScreen(new MapScreen());
             }
         });
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {

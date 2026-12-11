@@ -5,36 +5,34 @@ import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
- * The coordinate system is not intuitive to me. It works fine if we're just placing stuff on screen coords
- * But many things are placed at world coords
- * I want a model that lets me place textures at world positions,
- * and have those world positions automatically update as you move the map and zoom in / out
+ * We establish a coordinate system using a translation on the map
+ * The coordinate system has [0, 0] at the center of the screen. It emulates the Minecraft coordinate grid
+ * We imagine a camera viewing this coordinate grid. It is defined by a position [x, z] and a resolution
+ * We define a function that takes a world position and returns its position in the camera view
+ * We also define that function's inverse
  */
 public class MapScreen extends Screen {
     public static final int PLAYER_ROTATION_STEPS = 16;
-    double playerX = Minecraft.getInstance().player.getBlockX();
-    double playerZ = Minecraft.getInstance().player.getBlockZ();
-    double drawOffsetX = 0;
-    double drawOffsetZ = 0;
-    int scaleIndex = 6;
-    float[] scales = {
-            0.1074f, 0.1342f, 0.1678f, 0.2097f, 0.2621f, 0.32768f, 0.4096f, 0.512f, 0.64f, 0.8f, 1f, 1.25f, 2.25f, 3.35f, 5.0625f
-    };
-    boolean editingLandmark = false;
-//    double snapshotMouseX = 0;
-//    double snapshotMouseZ = 0;
-//    double snapshotDrawOffsetX = 0;
-//    double snapshotDrawOffsetZ = 0;
-
-    ResourceKey<Level> dim = Minecraft.getInstance().player.clientLevel.dimension();
+    LocalPlayer player = Minecraft.getInstance().player;
+    double blocksPerPixel = 1;
+    double cameraWorldX = player.getX();
+    double cameraWorldZ = player.getZ();
+    ResourceKey<Level> dim = player.clientLevel.dimension();
     MapStorage map = SkyviewClient.getMap(dim);
+    final static List<Double> resolutions = new ArrayList<>(List.of(
+            0.1074d, 0.1342d, 0.1678d, 0.2097d, 0.2621d, 0.32768d, 0.4096d, 0.512d, 0.64d, 0.8d, 1d, 1.25d, 2.25d, 3.35d, 5.0625d
+    ));
 
     protected MapScreen() {
         super(Component.literal("Skyview Map"));
@@ -43,26 +41,72 @@ public class MapScreen extends Screen {
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         super.render(guiGraphics, mouseX, mouseY, partialTick);
-
-        // Map Context
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(width / 2, height / 2, 0); // center the map
-        guiGraphics.pose().translate(-drawOffsetX, -drawOffsetZ, 0); // movement due to mouse drag
         drawMap(guiGraphics);
-        map.landmarks.forEach(landmark -> drawLandmark(guiGraphics, landmark));
         drawPlayer(guiGraphics);
-        guiGraphics.pose().popPose();
-
-        // Screen Context
-        // Screen Context
+        drawLandmarks(guiGraphics);
         drawCoordinates(guiGraphics, mouseX, mouseY);
     }
 
-    public void drawLandmark(GuiGraphics guiGraphics, Landmark landmark) {
-        double screenX = worldXToScreenX(landmark.worldX);
-        double screenZ = worldZToScreenZ(landmark.worldZ);
+    public void drawMap(GuiGraphics guiGraphics) {
         guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(screenX, screenZ, 0);
+        // translate map so that [0,0] lies at the center. this aligns the map to the same coordinate system as the "camera"
+        guiGraphics.pose().translate(width / 2.0, height / 2.0, 0);
+        // we simulate camera movement by inverting the movement and applying it to the map. this is a world grid translation
+        guiGraphics.pose().translate(-cameraWorldX / blocksPerPixel, -cameraWorldZ / blocksPerPixel, 0);
+        // we scale the map inversely according to our resolution. scale affects the world grid so this must be applied before any world grid translations
+        guiGraphics.pose().scale((float) (1 / blocksPerPixel), (float) (1 / blocksPerPixel), 0);
+        // draw texture
+        map.regions.forEach(((pos, region) -> {
+            region.chunks.forEach((cPos, chunk) -> {
+                if (chunk.texture == null) {
+                    chunk.texture = SkyviewClient.bake(chunk.surface);
+                }
+                guiGraphics.blit(
+                        chunk.texture,
+                        cPos.getMinBlockX(), cPos.getMinBlockZ(),
+                        16, 16,
+                        0, 0,
+                        16, 16,
+                        16, 16
+                );
+            });
+        }));
+        guiGraphics.pose().popPose();
+    }
+    public void drawPlayer(GuiGraphics guiGraphics) {
+        float playerRotation = ((float) player.getYRot() / 360f * PLAYER_ROTATION_STEPS) / PLAYER_ROTATION_STEPS * 360f;
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(width / 2.0, height / 2.0, 0);
+        // unlike with the map, we don't want the player icon texture to scale in size. so we apply the scaling to the translation only
+        guiGraphics.pose().translate(-cameraWorldX / blocksPerPixel, -cameraWorldZ / blocksPerPixel, 0);
+        guiGraphics.pose().translate(player.getX() / blocksPerPixel, player.getZ() / blocksPerPixel, 0);
+        // rotate player
+        guiGraphics.pose().mulPose(Axis.ZP.rotationDegrees(180 + playerRotation));
+        // center the player icon. i assume blit / drawTexture has its origin at the top left
+        guiGraphics.pose().translate(-2.5, -3.5, 0);
+        // copied these numbers from Hoofprint
+        guiGraphics.blit(ResourceLocation.parse(
+                        "textures/map/decorations/player.png"),
+                0, 0,
+                5, 7, 2,
+                0, 5, 7,
+                8, 8
+        );
+        guiGraphics.pose().popPose();
+    }
+
+    public void drawLandmarks(GuiGraphics guiGraphics) {
+        map.landmarks.forEach((landmark -> {
+            drawLandmark(guiGraphics, landmark);
+        }));
+    }
+
+    public void drawLandmark(GuiGraphics guiGraphics, Landmark landmark) {
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(width / 2.0, height / 2.0, 0);
+        guiGraphics.pose().translate(-cameraWorldX / blocksPerPixel, -cameraWorldZ / blocksPerPixel, 0);
+        guiGraphics.pose().translate(landmark.worldX / blocksPerPixel, landmark.worldZ / blocksPerPixel, 0);
+        guiGraphics.pose().scale(0.75f, 0.75f, 0);
         guiGraphics.pose().translate(-landmark.width / 2.0, -landmark.height / 2.0, 0);
         guiGraphics.blit(
                 landmark.texture,
@@ -88,104 +132,18 @@ public class MapScreen extends Screen {
         guiGraphics.pose().popPose();
     }
 
-    public void drawMap(GuiGraphics guiGraphics) {
-        float scale = scales[scaleIndex];
-        guiGraphics.pose().pushPose();
-        // scale the map (subsequent transformations are affected by scaling
-        guiGraphics.pose().scale(scale, scale, 0);
-        // center the map on the player pos. The player's pos is affected by scaling
-        guiGraphics.pose().translate(-playerX, -playerZ, 0);
-        // draw texture
-        map.regions.forEach(((pos, region) -> {
-            region.chunks.forEach((cPos, chunk) -> {
-                if (chunk.texture == null) {
-                    ResourceLocation textureId = SkyviewClient.bake(
-                            chunk.surface.height(),
-                            chunk.surface.isWater(),
-                            chunk.surface.minY(),
-                            chunk.surface.maxY(),
-                            SkyviewClient.NUM_COLORS
-                    );
-                    chunk.texture = textureId;
-                }
-
-                guiGraphics.blit(
-                        chunk.texture,
-                        cPos.getMinBlockX(), cPos.getMinBlockZ(),
-                        16, 16,
-                        0, 0,
-                        16, 16,
-                        16, 16
-                );
-            });
-        }));
-
-        guiGraphics.pose().popPose();
-    }
-
-    public void drawPlayer(GuiGraphics guiGraphics) {
-        float playerRotation = ((float) Math.round(Minecraft.getInstance().player.getYRot() / 360f * PLAYER_ROTATION_STEPS) / PLAYER_ROTATION_STEPS) * 360f;
-        guiGraphics.pose().pushPose();
-        // rotate player
-        guiGraphics.pose().mulPose(Axis.ZP.rotationDegrees(180 + playerRotation));
-        // center the player icon. i assume blit / drawTexture has its origin at the top left
-        guiGraphics.pose().translate(-2.5, -3.5, 0);
-        // copied these numbers from Hoofprint
-        guiGraphics.blit(ResourceLocation.parse(
-                        "textures/map/decorations/player.png"),
-                0, 0,
-                5, 7, 2,
-                0, 5, 7,
-                8, 8
-        );
-        guiGraphics.pose().popPose();
-    }
-
-    public double screenXToWorldX(double screenX) {
-        // the map is centered on the player, who should be at (width/2, height/2) by default
-        double screenXFromPlayer = screenX - ((double) width / 2.0);
-        // if there is draw offset, we add it to the screenDistance
-        screenXFromPlayer += drawOffsetX;
-        // the world distance per screen distance from the player is inversely proportional to scale
-        // lower scale means each screenX is more worldX
-        double worldXFromPlayer = screenXFromPlayer / scales[scaleIndex];
-        // the above world distance is relative to the player. add player pos to normalize to world origin
-        double absoluteWorldX = worldXFromPlayer + playerX;
-        return absoluteWorldX;
-    }
-
-    public double screenZToWorldZ(double screenZ) {
-        // the map is centered on the player, who should be at (width/2, height/2) by default
-        double screenZFromPlayer = screenZ - ((double) height / 2.0);
-        // if there is draw offset, we add it to the screenDistance
-        screenZFromPlayer += drawOffsetZ;
-        // the world distance per screen distance from the player is inversely proportional to scale
-        // lower scale means each screenZ is more worldZ
-        double worldZFromPlayer = screenZFromPlayer / scales[scaleIndex];
-        // the above world distance is relative to the player. add player pos to normalize to world origin
-        double absoluteWorldZ = worldZFromPlayer + playerZ;
-        return absoluteWorldZ;
-    }
-
-    // reverse the math in screenXToWorldX
-    public double worldXToScreenX(double worldX) {
-        double worldXFromPlayer = worldX - playerX;
-        double screenXFromPlayer = worldXFromPlayer * scales[scaleIndex];
-        double absoluteScreenX = screenXFromPlayer - drawOffsetX + ((double) width / 2.0);
-        return absoluteScreenX;
-    }
-
-    public double worldZToScreenZ(double worldZ) {
-        double worldZFromPlayer = worldZ - playerZ;
-        double screenZFromPlayer = worldZFromPlayer * scales[scaleIndex];
-        double absoluteScreenZ = screenZFromPlayer - drawOffsetZ + ((double) height / 2.0);
-        return absoluteScreenZ;
-    }
+    // get the world distance between pos and our camera. convert to pixel distance, then align to coordinate grid
+    public double worldXToScreenX(double worldX) { return ((worldX - cameraWorldX) / blocksPerPixel) + width / 2.0; }
+    public double worldZToScreenZ(double worldZ) { return ((worldZ - cameraWorldZ) / blocksPerPixel) + height / 2.0; }
+    public double screenXToWorldX(double screenX) { return ((screenX - width / 2.0) * blocksPerPixel) + cameraWorldX; }
+    public double screenZToWorldZ(double screenZ) { return ((screenZ - height / 2.0) * blocksPerPixel) + cameraWorldZ; }
+    public void increaseBlocksPerPixel() { blocksPerPixel = resolutions.get(Math.min(resolutions.indexOf(blocksPerPixel) + 1, resolutions.size() - 1)) ; }
+    public void decreaseBlocksPerPixel() { blocksPerPixel = resolutions.get(Math.min(resolutions.indexOf(blocksPerPixel) - 1, resolutions.size() - 1)) ; }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        drawOffsetX -= dragX;
-        drawOffsetZ -= dragY;
+        cameraWorldX -= dragX * blocksPerPixel;
+        cameraWorldZ -= dragY * blocksPerPixel;
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
@@ -194,38 +152,42 @@ public class MapScreen extends Screen {
         // get the world pos of the mouse before scale change. we want the mouse to point to this same position after scale change
         double worldX = screenXToWorldX(mouseX);
         double worldZ = screenZToWorldZ(mouseY);
-//        Skyview.LOGGER.info("orig screen pos: %s %s".formatted(mouseX, mouseY));
-//        Skyview.LOGGER.info("world pos: %s %s".formatted(worldX, worldZ));
-        // zoom in
-        if (scrollY > 0) {
-            scaleIndex = Math.min(scaleIndex + 1, scales.length - 1);
-        }
-        // zoom out
-        else if (scrollY < 0) {
-            scaleIndex = Math.max(scaleIndex - 1, 0);
-        }
+        if (scrollY < 0) { increaseBlocksPerPixel(); }
+        if (scrollY > 0) { decreaseBlocksPerPixel(); }
         // from the stored world position, figure out the corresponding screen position under the new scale
         double screenX = worldXToScreenX(worldX);
         double screenZ = worldZToScreenZ(worldZ);
-//        Skyview.LOGGER.info("new screen pos: %s %s".formatted(screenX, screenZ));
-//        Skyview.LOGGER.info("reconstructed world pos: %s %s".formatted(screenXToWorldX(screenX), screenZToWorldZ(screenZ)));
-        drawOffsetX += (screenX - mouseX);
-        drawOffsetZ += (screenZ - mouseY);
+        // move the camera so that the stored world position stays at the same screen position post scale change
+        cameraWorldX += (screenX - mouseX) * blocksPerPixel;
+        cameraWorldZ += (screenZ - mouseY) * blocksPerPixel;
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-//        return super.mouseClicked(mouseX, mouseY, button);
         if (button == GLFW.GLFW_MOUSE_BUTTON_2) {
-            editingLandmark = true;
             map.landmarks.add(new Landmark(
-                    screenXToWorldX(mouseX - width/2),
-                    screenZToWorldZ(mouseY - height/2),
+                    screenXToWorldX(mouseX),
+                    screenZToWorldZ(mouseY),
                     ResourceLocation.parse("textures/item/cookie.png"),
                     16, 16
             ));
         }
-        return true;
+        return super.mouseClicked(mouseX, mouseY, button);
     }
+
+    // use pose translations to simulate world translation
+
+    // the scale defines how many screen pixels corresponds to one world unit (screen pixel / world unit)
+    // scale = 0.8 means that 0.8 screen pixels is one world unit. Every one screen pixel is 1.25 world units
+    // when the mouse is dragged, we record the change in screen coordinates (screen pixels)
+
+    // at scale = 1, with the map drawn at the top left, screen pixels and world pixels are aligned
+    // at scale = 1.25, world pixels are larger than screen pixels
+    // another way to think of it is that scale controls the granularity of the world grid
+
+    // at scale 1.25, given a coordinate on the world grid, we can multiply by the scale to get the screen coordinates
+    // of the space that the world grid occupies
+
+
 }
