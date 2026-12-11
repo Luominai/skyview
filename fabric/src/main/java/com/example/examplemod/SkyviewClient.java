@@ -38,7 +38,7 @@ public class SkyviewClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register((mc) -> {
             while (OPEN_MAP.consumeClick()) {
-                mc.setScreen(new MapScreen());
+                mc.setScreen(new MapScreen2());
             }
         });
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
@@ -132,6 +132,10 @@ public class SkyviewClient implements ClientModInitializer {
         }));
         chunkTexture.upload();
         return Minecraft.getInstance().getTextureManager().register("skyview/map", chunkTexture);
+    }
+
+    public static ResourceLocation bake(ChunkScan scan) {
+        return bake(scan.height(), scan.isWater(), scan.minY(), scan.maxY(), SkyviewClient.NUM_COLORS);
     }
 
     public static ResourceLocation bake(int[] heightData, boolean[] waterData, int minY, int maxY, int numColors) {

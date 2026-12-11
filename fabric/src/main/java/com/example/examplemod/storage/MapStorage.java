@@ -1,16 +1,19 @@
 package com.example.examplemod.storage;
 
+import com.example.examplemod.Landmark;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.ChunkPos;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 
 /**
  * Contains a bunch of overloaded function to simplify access to this nested structure
  */
 public class MapStorage {
     public HashMap<RegionPos, MapRegion> regions = new HashMap<>();
-
+    public List<Landmark> landmarks = new ArrayList<>();
     public MapRegion get(RegionPos pos) { return regions.get(pos); }
     public MapChunk get(ChunkPos pos) {
         return regions.get(RegionPos.of(pos)).get(pos);
