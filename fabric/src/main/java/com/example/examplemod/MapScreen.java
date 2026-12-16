@@ -28,6 +28,7 @@ public class MapScreen extends Screen {
     double blocksPerPixel = 1;
     double cameraWorldX = player.getX();
     double cameraWorldZ = player.getZ();
+    Landmark hoveredLandmark = null;
     ResourceKey<Level> dim = player.clientLevel.dimension();
     MapStorage map = SkyviewClient.getMap(dim);
     final static List<Double> resolutions = new ArrayList<>(List.of(
@@ -36,11 +37,12 @@ public class MapScreen extends Screen {
 
     protected MapScreen() {
         super(Component.literal("Skyview Map"));
+//        addRenderableWidget(new CloseButton(this));
     }
 
     @Override
-    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        super.render(guiGraphics, mouseX, mouseY, partialTick);
+    public void renderBackground(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(guiGraphics, mouseX, mouseY, partialTick);
         drawMap(guiGraphics);
         drawPlayer(guiGraphics);
         drawLandmarks(guiGraphics);
@@ -140,6 +142,31 @@ public class MapScreen extends Screen {
     public void increaseBlocksPerPixel() { blocksPerPixel = resolutions.get(Math.min(resolutions.indexOf(blocksPerPixel) + 1, resolutions.size() - 1)) ; }
     public void decreaseBlocksPerPixel() { blocksPerPixel = resolutions.get(Math.min(resolutions.indexOf(blocksPerPixel) - 1, resolutions.size() - 1)) ; }
 
+    public void updateHover(double mouseX, double mouseY) {
+        Landmark closest = null;
+        double closestScreenDistance = Double.MAX_VALUE;
+        for (Landmark landmark : map.landmarks) {
+            double screenDistance = Math.hypot(worldXToScreenX(landmark.worldX) - mouseX, worldZToScreenZ(landmark.worldZ) - mouseY);
+            if (screenDistance < closestScreenDistance) {
+                closestScreenDistance = screenDistance;
+                closest = landmark;
+            }
+//            Skyview.LOGGER.info("%s".formatted(screenDistance));
+        }
+        if (closestScreenDistance < 6) {
+            hoveredLandmark = closest;
+        }
+        else {
+            hoveredLandmark = null;
+        }
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        updateHover(mouseX, mouseY);
+        super.mouseMoved(mouseX, mouseY);
+    }
+
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         cameraWorldX -= dragX * blocksPerPixel;
@@ -166,28 +193,18 @@ public class MapScreen extends Screen {
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == GLFW.GLFW_MOUSE_BUTTON_2) {
-            map.landmarks.add(new Landmark(
-                    screenXToWorldX(mouseX),
-                    screenZToWorldZ(mouseY),
-                    ResourceLocation.parse("textures/item/cookie.png"),
-                    16, 16
-            ));
+            if (hoveredLandmark != null) {
+                addRenderableWidget(new LandmarkOptionsWidget(this, (int) mouseX, (int) mouseY));
+            }
+            else {
+                map.landmarks.add(new Landmark(
+                        screenXToWorldX(mouseX),
+                        screenZToWorldZ(mouseY),
+                        ResourceLocation.parse("textures/item/cookie.png"),
+                        16, 16
+                ));
+            }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
-
-    // use pose translations to simulate world translation
-
-    // the scale defines how many screen pixels corresponds to one world unit (screen pixel / world unit)
-    // scale = 0.8 means that 0.8 screen pixels is one world unit. Every one screen pixel is 1.25 world units
-    // when the mouse is dragged, we record the change in screen coordinates (screen pixels)
-
-    // at scale = 1, with the map drawn at the top left, screen pixels and world pixels are aligned
-    // at scale = 1.25, world pixels are larger than screen pixels
-    // another way to think of it is that scale controls the granularity of the world grid
-
-    // at scale 1.25, given a coordinate on the world grid, we can multiply by the scale to get the screen coordinates
-    // of the space that the world grid occupies
-
-
 }

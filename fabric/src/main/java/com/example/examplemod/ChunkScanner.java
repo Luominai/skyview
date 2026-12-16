@@ -19,65 +19,12 @@ import java.util.function.IntPredicate;
 
 public class ChunkScanner {
     private final ServerLevel level;
-    private final RandomState randomState;
-    private final NoiseGeneratorSettings generatorSettings;
-    private final NoiseSettings noiseSettings;
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
-    private static final BlockState WATER = Blocks.WATER.defaultBlockState();
-    private static final BlockState STONE = Blocks.STONE.defaultBlockState();
+    public ChunkNoiseSimulator sim;
 
     public ChunkScanner(ServerLevel level) {
         this.level = level;
-        this.randomState = level.getChunkSource().randomState();
-        NoiseBasedChunkGenerator gen = (NoiseBasedChunkGenerator)level.getChunkSource().getGenerator();
-        NoiseGeneratorSettings genSettings = gen.generatorSettings().value();
-        this.noiseSettings = gen.generatorSettings().value().noiseSettings().clampToHeightAccessor(this.level);
-        // create a new NoiseGeneratorSettings object that disables ore veins because we don't need that info
-        // ok so it turns out disabling aquifers the more important bit.
-        // we're just stopping at the surface, so we're evaluating the aquifer function more often than the ore vein function
-        // what if we used different presets for different parts of the chunk to speed things up
-        boolean disableMobGen = true;
-        boolean aquifersEnabled = true;
-        boolean oreVeinsEnabled = false;
-        this.generatorSettings = new NoiseGeneratorSettings(
-                this.noiseSettings,
-                STONE,
-                WATER,
-                genSettings.noiseRouter(),
-                genSettings.surfaceRule(),
-                genSettings.spawnTarget(),
-                genSettings.seaLevel(),
-                disableMobGen,
-                aquifersEnabled,
-                oreVeinsEnabled,
-                false
-        );
-    }
-
-    private static Aquifer.FluidPicker createFluidPicker(NoiseGeneratorSettings settings) {
-        Aquifer.FluidStatus fluidStatus = new Aquifer.FluidStatus(-54, Blocks.LAVA.defaultBlockState());
-        int i = settings.seaLevel();
-        Aquifer.FluidStatus fluidStatus2 = new Aquifer.FluidStatus(i, settings.defaultFluid());
-        Aquifer.FluidStatus fluidStatus3 = new Aquifer.FluidStatus(DimensionType.MIN_Y * 2, Blocks.AIR.defaultBlockState());
-        return (j, k, l) -> k < Math.min(-54, i) ? fluidStatus : fluidStatus2;
-    }
-
-    public NoiseChunk createNoiseChunk(ChunkPos chunkPos) {
-        int cellCountXZ = 16 / noiseSettings.getCellWidth();
-        Supplier<Aquifer.FluidPicker> globalFluidPicker = Suppliers.memoize(() -> createFluidPicker(this.generatorSettings));
-        StructureManager structureManager = level.structureManager();
-
-        return new NoiseChunk(
-                cellCountXZ,
-                randomState,
-                chunkPos.getMinBlockX(),
-                chunkPos.getMinBlockZ(),
-                noiseSettings,
-                Beardifier.forStructuresInChunk(structureManager, chunkPos),
-                generatorSettings,
-                globalFluidPicker.get(),
-                Blender.empty()
-        );
+        this.sim = new ChunkNoiseSimulator(level);
     }
 
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
@@ -89,7 +36,7 @@ public class ChunkScanner {
 
     public ChunkScan scanWithHeuristicAndWaterDepth(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+        NoiseChunk noiseChunk = sim.createNoiseChunk(chunkPos);
 
         int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
         int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
@@ -123,7 +70,7 @@ public class ChunkScanner {
                 int prelim = noiseChunk.preliminarySurfaceLevel(
                         cellStartX, cellStartZ
                 ) + 32;
-                prelim = Math.min(prelim, noiseSettings.minY() + noiseSettings.height());
+                prelim = Math.min(prelim, sim.noiseSettings.minY() + sim.noiseSettings.height());
 
                 // convert the height to a preliminary cellIndexY
                 int prelimIndexY = prelim / cellHeight - minCellY;
@@ -138,15 +85,15 @@ public class ChunkScanner {
                 // variables controlling iterating through the cell
                 // if it is air, we can keep going down looking for stone
                 int cellIterationDirection = -1; // -1 means we iterate down. 1 means we iterate up
-                BlockState[] skipOver = {AIR, WATER};
+                BlockState[] skipOver = {AIR, sim.defaultFluid};
                 int blockYAdjustment = 0;
                 IntPredicate shouldContinue = (i) -> i >= 0;
 
                 // if it is stone (null defaults to stone), we should iterate up instead looking for air
                 // one issue is that if we find air, and it's above water, we won't know that the surface is water
-                if (sample == STONE || sample == null) {
+                if (sample == sim.defaultBlock || sample == null) {
                     cellIterationDirection = 1;
-                    skipOver = new BlockState[]{STONE};
+                    skipOver = new BlockState[]{sim.defaultBlock};
                     blockYAdjustment = -1;
                     shouldContinue = (i) -> i < minCellY + cellCountY;
                 }
@@ -187,10 +134,10 @@ public class ChunkScanner {
 
                                 BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
                                 if (blockState == null) {
-                                    blockState = this.generatorSettings.defaultBlock();
+                                    blockState = sim.generatorSettings.defaultBlock();
                                 }
 
-                                if (blockState == WATER) {
+                                if (blockState == sim.defaultFluid) {
                                     data.setWater(blockX - minBlockX, blockZ - minBlockZ, true);
                                 }
 
@@ -232,7 +179,7 @@ public class ChunkScanner {
     // edge case 5: prelim + buffer is at water in an underground aquifer -> like case 1, we can't do much if the actual surface is above us
     public ChunkScan scanWithPreliminaryHeuristic(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+        NoiseChunk noiseChunk = sim.createNoiseChunk(chunkPos);
 
         int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
         int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
@@ -266,7 +213,7 @@ public class ChunkScanner {
                 int prelim = noiseChunk.preliminarySurfaceLevel(
                         cellStartX, cellStartZ
                 ) + 32;
-                prelim = Math.min(prelim, noiseSettings.minY() + noiseSettings.height());
+                prelim = Math.min(prelim, sim.noiseSettings.minY() + sim.noiseSettings.height());
 
                 // convert the height to a preliminary cellIndexY
                 int prelimIndexY = prelim / cellHeight - minCellY;
@@ -287,16 +234,16 @@ public class ChunkScanner {
 
                 // if it is stone (null defaults to stone), we should iterate up instead looking for air
                 // one issue is that if we find air, and it's above water, we won't know that the surface is water
-                if (sample == STONE || sample == null) {
+                if (sample == sim.defaultBlock || sample == null) {
                     cellIterationDirection = 1;
-                    skipOver = new BlockState[]{STONE, WATER};
+                    skipOver = new BlockState[]{sim.defaultBlock, sim.defaultFluid};
                     blockYAdjustment = -1;
                     shouldContinue = (i) -> i < minCellY + cellCountY;
                 }
 
                 // if it is water, we are either in an aquifer, or a river/ocean
                 // we can start our cell at the higher of prelim and sea level, which should catch if we're under a river / ocean
-                if (sample == WATER) {
+                if (sample == sim.defaultFluid) {
                     prelimIndexY = Math.max(62 / cellHeight - minCellY, prelimIndexY);
                 }
 
@@ -338,10 +285,10 @@ public class ChunkScanner {
 
                                 BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
                                 if (blockState == null) {
-                                    blockState = this.generatorSettings.defaultBlock();
+                                    blockState = sim.generatorSettings.defaultBlock();
                                 }
 
-                                if (cellIterationDirection == 1 && blockState == WATER) {
+                                if (cellIterationDirection == 1 && blockState == sim.defaultFluid) {
                                     isSubmerged = true;
                                 }
 
@@ -351,7 +298,7 @@ public class ChunkScanner {
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     data.setHeight(blockX - minBlockX, blockZ - minBlockZ, blockY + blockYAdjustment);
 
-                                    if (blockState == WATER || isSubmerged) {
+                                    if (blockState == sim.defaultFluid || isSubmerged) {
                                         data.setWater(blockX - minBlockX, blockZ - minBlockZ, true);
                                     }
 
@@ -381,7 +328,7 @@ public class ChunkScanner {
 
     public ChunkScan scanChunkPreliminary(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+        NoiseChunk noiseChunk = sim.createNoiseChunk(chunkPos);
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         ChunkScan data = new ChunkScan(new int[256], new boolean[256], level.getMinBuildHeight(), level.getMaxBuildHeight());
@@ -412,7 +359,7 @@ public class ChunkScanner {
     // but worldgen mods might increase jaggedness and mess up that heuristic
     public ChunkScan scanChunkNoise(int chunkX, int chunkZ) {
         ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        NoiseChunk noiseChunk = createNoiseChunk(chunkPos);
+        NoiseChunk noiseChunk = sim.createNoiseChunk(chunkPos);
 
         int cellCountX = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
         int cellCountZ = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountXZ();;
@@ -465,7 +412,7 @@ public class ChunkScanner {
 
                                 BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
                                 if (blockState == null) {
-                                    blockState = this.generatorSettings.defaultBlock();
+                                    blockState = sim.generatorSettings.defaultBlock();
                                 }
 
                                 if (blockState != AIR) {
@@ -473,7 +420,7 @@ public class ChunkScanner {
                                     seen[blockX - minBlockX][blockZ - minBlockZ] = true;
                                     data.setHeight(blockX - minBlockX, blockZ - minBlockZ, blockY);
 
-                                    if (blockState == WATER) {
+                                    if (blockState == sim.defaultFluid) {
                                         data.setWater(blockX - minBlockX, blockZ - minBlockZ, true);
                                     }
 
