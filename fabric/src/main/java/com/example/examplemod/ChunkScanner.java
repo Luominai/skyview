@@ -1,6 +1,7 @@
 package com.example.examplemod;
 
 import com.example.examplemod.mixin.NoiseChunkAccessor;
+import com.example.examplemod.mixin.NoiseInterpolatorAccessor;
 import com.example.examplemod.storage.ChunkScan;
 import com.google.common.base.Supplier;
 import com.google.common.base.Suppliers;
@@ -14,7 +15,9 @@ import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.*;
 import net.minecraft.world.level.levelgen.blending.Blender;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.IntPredicate;
 
 public class ChunkScanner {
@@ -28,10 +31,144 @@ public class ChunkScanner {
     }
 
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
+//        scanFloors(chunkX, chunkZ);
 //        return scanWithHeuristicAndWaterDepth(chunkX, chunkZ);
-        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
+//        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
 //        return scanChunkNoise(chunkX, chunkZ);
 //        return scanChunkPreliminary(chunkX, chunkZ);
+//        return new ChunkScan(new int[256], new boolean[256], -64, 319);
+    }
+
+    /**
+     * Scan a chunk, searching for transitions from air to non-air
+     * Try to be dimension agnostic, so it shouldn't use specific noise functions like initial_density_without_jaggedness
+     */
+    public List<List<Integer>> scanFloors(int chunkX, int chunkZ) {
+        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
+        NoiseChunk noiseChunk = sim.createNoiseChunk(chunkPos);
+
+        int cellWidth = ((NoiseChunkAccessor) noiseChunk).skyview$cellWidth();
+        int cellHeight = ((NoiseChunkAccessor) noiseChunk).skyview$cellHeight();
+        int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
+        int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
+        int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
+        // 256 array lists. 1 for each [x,z] coordinate
+        List<List<Integer>> floors = new ArrayList<>(256);
+        for (int i = 0; i < 256; i++) {
+            floors.add(new ArrayList<>());
+        }
+        noiseChunk.initializeForFirstCellX();
+        // final density gets wrapped in a NoiseInterpolator object. That object gets cast to a DensityFunction
+        // we want the NoiseInterpolator object because that lets us read the 8 corners of the cell
+        DensityFunction finalDensity = sim.getFinalDensityFunction(noiseChunk);
+
+        // compress the 6 nested for loop and also make the loop iterate down by column instead of this mixed cell / block iteration
+        for (int x = 0; x < 16; x++) {
+            int cellIndexX = x / cellWidth;
+            int cellX = x % cellWidth;
+            int blockX = minBlockX + cellIndexX * cellWidth + cellX;
+            if (cellX == 0) {
+                noiseChunk.advanceCellX(cellIndexX);
+            }
+
+            for (int z = 0; z < 16; z++) {
+                int cellIndexZ = z / cellWidth;
+                int cellZ = z % cellWidth;
+                int blockZ = minBlockZ + cellIndexZ * cellWidth + cellZ;
+
+                BlockState oneAbove = AIR;
+                BlockState twoAbove = AIR;
+                for (int y = sim.level.getMaxBuildHeight(); y >= sim.level.getMinBuildHeight(); y--) {
+                    int cellIndexY = (y - sim.level.getMinBuildHeight()) / cellHeight;
+                    int cellY = y % cellHeight;
+                    if (cellY == cellHeight - 1) {
+                        noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+
+//                        // if the cell is all solid blocks, we can skip it
+//                        if (isAllSolid(finalDensity, noiseChunk, blockX, y, blockZ)) {
+//                            continue;
+//                        }
+//
+//                        // if the cell is all non-solid blocks, skip it
+//                        // we need to revisit this to account for aquifers, but for now lets skip it
+//                        if (isAllNonSolid(finalDensity, noiseChunk, blockX, y, blockZ)) {
+//                            continue;
+//                        }
+                    }
+
+                    // x and z only need to be updated once per column
+                    if (y == sim.level.getMaxBuildHeight()) {
+                        setX(noiseChunk, blockX);
+                        setZ(noiseChunk, blockZ);
+                    }
+                    setY(noiseChunk, y);
+
+                    BlockState blockState = ((NoiseChunkAccessor)noiseChunk).skyview$getInterpolatedState();
+                    if (blockState == null) {
+                        blockState = sim.generatorSettings.defaultBlock();
+                    }
+
+                    // if there is a solid block, and we can stand on it, we count it as the floor
+                    if (blockState == sim.defaultBlock && oneAbove != sim.defaultBlock && twoAbove != sim.defaultBlock) {
+                        floors.get((x << 4) + z).add(y);
+                    }
+                    twoAbove = oneAbove;
+                    oneAbove = blockState;
+                }
+            }
+            if (cellX == cellWidth - 1) {
+                noiseChunk.swapSlices();
+            }
+        }
+        noiseChunk.stopInterpolation();
+        return floors;
+    }
+
+    public static void setX(NoiseChunk noiseChunk, int blockX) {
+        noiseChunk.updateForX(blockX, (double) (blockX % 4) / 4);
+    }
+
+    public static void setY(NoiseChunk noiseChunk, int blockY) {
+        noiseChunk.updateForY(blockY, (double) (blockY % 8) / 8);
+    }
+
+    public static void setZ(NoiseChunk noiseChunk, int blockZ) {
+        noiseChunk.updateForZ(blockZ, (double) (blockZ % 4) / 4);
+    }
+
+    /**
+     * Check the density at the corners of the noise chunk. If they are all positive, then the whole chunk is solid.
+     */
+    public static boolean isAllSolid(DensityFunction finalDensity, NoiseChunk noiseChunk, int blockX, int blockY, int blockZ) {
+        for (int cellX = 0; cellX <= 4; cellX += 4) {
+            setX(noiseChunk, blockX);
+            for (int cellZ = 0; cellZ <= 4; cellZ += 4) {
+                setZ(noiseChunk, blockZ);
+                for (int cellY = 0; cellY <= 8; cellY += 8) {
+                    setY(noiseChunk, blockY);
+                    if (finalDensity.compute(noiseChunk) <= 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    public static boolean isAllNonSolid(DensityFunction finalDensity, NoiseChunk noiseChunk, int blockX, int blockY, int blockZ) {
+        for (int cellX = 0; cellX <= 4; cellX += 4) {
+            setX(noiseChunk, blockX);
+            for (int cellZ = 0; cellZ <= 4; cellZ += 4) {
+                setZ(noiseChunk, blockZ);
+                for (int cellY = 0; cellY <= 8; cellY += 8) {
+                    setY(noiseChunk, blockY);
+                    if (finalDensity.compute(noiseChunk) > 0) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
     }
 
     public ChunkScan scanWithHeuristicAndWaterDepth(int chunkX, int chunkZ) {
