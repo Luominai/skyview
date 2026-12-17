@@ -31,12 +31,40 @@ public class ChunkScanner {
     }
 
     public ChunkScan scanChunk(int chunkX, int chunkZ) {
-//        scanFloors(chunkX, chunkZ);
+        List<List<Integer>> floors = scanFloors(chunkX, chunkZ);
+//        printFloors(floors);
 //        return scanWithHeuristicAndWaterDepth(chunkX, chunkZ);
 //        return scanWithPreliminaryHeuristic(chunkX, chunkZ);
 //        return scanChunkNoise(chunkX, chunkZ);
 //        return scanChunkPreliminary(chunkX, chunkZ);
-//        return new ChunkScan(new int[256], new boolean[256], -64, 319);
+        return new ChunkScan(new int[256], new boolean[256], -64, 319);
+    }
+
+    public static void printFloors(List<List<Integer>> floors) {
+        boolean stop = false;
+        int index = 0;
+        String out = "";
+        while (!stop) {
+            stop = true;
+            for (int i = 0; i < floors.size(); i++) {
+                List<Integer> layer = floors.get(i);
+                if (index < layer.size()) {
+                    out += layer.get(index).toString();
+                    out += " ";
+                    stop = false;
+                }
+                else {
+                    out += 0;
+                    out += " ";
+                }
+                if (i % 16 == 15) {
+                    Skyview.LOGGER.info(out);
+                    out = "";
+                }
+            }
+            Skyview.LOGGER.info("----------------------------------------");
+            index += 1;
+        }
     }
 
     /**
@@ -52,6 +80,7 @@ public class ChunkScanner {
         int minBlockX = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseX());
         int minBlockZ = QuartPos.toBlock(((NoiseChunkAccessor) noiseChunk).skyview$firstNoiseZ());
         int minCellY = ((NoiseChunkAccessor) noiseChunk).skyview$cellNoiseMinY();
+        int cellCountY = ((NoiseChunkAccessor) noiseChunk).skyview$cellCountY();
         // 256 array lists. 1 for each [x,z] coordinate
         List<List<Integer>> floors = new ArrayList<>(256);
         for (int i = 0; i < 256; i++) {
@@ -78,22 +107,19 @@ public class ChunkScanner {
 
                 BlockState oneAbove = AIR;
                 BlockState twoAbove = AIR;
-                for (int y = sim.level.getMaxBuildHeight(); y >= sim.level.getMinBuildHeight(); y--) {
+                for (int y = (minCellY + cellCountY) * cellHeight - 1; y >= minCellY * cellHeight; y--) {
+                    if (y < 0){
+                        int b = 0;
+                    }
                     int cellIndexY = (y - sim.level.getMinBuildHeight()) / cellHeight;
-                    int cellY = y % cellHeight;
+                    int cellY = Math.floorMod(y, cellHeight);
                     if (cellY == cellHeight - 1) {
-                        noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
-
-//                        // if the cell is all solid blocks, we can skip it
-//                        if (isAllSolid(finalDensity, noiseChunk, blockX, y, blockZ)) {
-//                            continue;
-//                        }
-//
-//                        // if the cell is all non-solid blocks, skip it
-//                        // we need to revisit this to account for aquifers, but for now lets skip it
-//                        if (isAllNonSolid(finalDensity, noiseChunk, blockX, y, blockZ)) {
-//                            continue;
-//                        }
+                        try {
+                            noiseChunk.selectCellYZ(cellIndexY, cellIndexZ);
+                        }
+                        catch (Exception e) {
+                            e.printStackTrace();
+                        }
                     }
 
                     // x and z only need to be updated once per column
